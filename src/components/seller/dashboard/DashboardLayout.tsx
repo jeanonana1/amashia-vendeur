@@ -59,6 +59,16 @@ function AppPushRegister({ uid }: { uid: string }) {
   return null;
 }
 
+/**
+ * Session du tableau de bord gardée en mémoire : après la 1re vérification, passer d'une page à l'autre
+ * affiche la page tout de suite (plus d'écran « Chargement du tableau de bord… ») ; la vérification
+ * continue en arrière-plan à chaque page.
+ */
+let dashCache: { uid: string; name: string; avatar: string | null } | null = null;
+if (typeof window !== "undefined") {
+  supabase.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") dashCache = null; });
+}
+
 export function DashboardLayout({ title, subtitle, actions, children }: { title: string; subtitle?: string; actions?: ReactNode; children: ReactNode }) {
   useFramedFields();
   const badges = useNavBadges();
@@ -71,16 +81,16 @@ export function DashboardLayout({ title, subtitle, actions, children }: { title:
   const navigate = useNavigate();
   const { theme, toggle } = useTheme();
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const [name, setName] = useState("Vendeur");
-  const [avatar, setAvatar] = useState<string | null>(null);
+  const [name, setName] = useState(dashCache?.name ?? "Vendeur");
+  const [avatar, setAvatar] = useState<string | null>(dashCache?.avatar ?? null);
   // mise à jour immédiate après un changement dans Paramètres
   useEffect(() => {
-    const onProfile = (e: Event) => { const d = (e as CustomEvent<{ name?: string; avatar?: string | null }>).detail; if (d?.name) setName(d.name); if (d && "avatar" in d) setAvatar(d.avatar ?? null); };
+    const onProfile = (e: Event) => { const d = (e as CustomEvent<{ name?: string; avatar?: string | null }>).detail; if (d?.name) setName(d.name); if (d && "avatar" in d) setAvatar(d.avatar ?? null); if (dashCache && d) dashCache = { ...dashCache, ...(d.name ? { name: d.name } : {}), ...("avatar" in d ? { avatar: d.avatar ?? null } : {}) }; };
     window.addEventListener("amashia-profile", onProfile);
     return () => window.removeEventListener("amashia-profile", onProfile);
   }, []);
-  const [authReady, setAuthReady] = useState(false);
-  const [uid, setUid] = useState<string | null>(null);
+  const [authReady, setAuthReady] = useState(!!dashCache);
+  const [uid, setUid] = useState<string | null>(dashCache?.uid ?? null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   // Close drawer on route change
@@ -91,10 +101,12 @@ export function DashboardLayout({ title, subtitle, actions, children }: { title:
     (async () => {
       const { data: { session } } = await supabase.auth.getSession();
       if (!mounted) return;
-      if (!session?.user) { navigate({ to: "/connexion", replace: true }); return; }
+      if (!session?.user) { dashCache = null; navigate({ to: "/connexion", replace: true }); return; }
+      // déjà vérifié pendant cette visite : la page s'affiche aussitôt, rien d'autre à relire
+      if (dashCache && dashCache.uid === session.user.id) return;
       const { data: { user } } = await supabase.auth.getUser();
       if (!mounted) return;
-      if (!user) { navigate({ to: "/connexion", replace: true }); return; }
+      if (!user) { dashCache = null; navigate({ to: "/connexion", replace: true }); return; }
       await ensureSellerProfile(user);
       const { data } = await (supabase as any).from("seller_profiles").select("first_name, avatar_url, language, shop_name, neighborhood").eq("id", user.id).maybeSingle();
       // inscription pas terminée (boutique jamais renseignée) : retour à la page « Ma boutique »
@@ -106,6 +118,7 @@ export function DashboardLayout({ title, subtitle, actions, children }: { title:
         if ((lg === "en" || lg === "fr") && !localStorage.getItem(LANG_KEY) && lg !== preferredLang()) setSellerLang(lg);
       } catch { /* stockage indisponible */ }
       setAvatar((data as { avatar_url?: string | null } | null)?.avatar_url ?? null);
+      dashCache = { uid: user.id, name: data?.first_name || "Vendeur", avatar: (data as { avatar_url?: string | null } | null)?.avatar_url ?? null };
       setUid(user.id);
       setAuthReady(true);
     })();
@@ -113,6 +126,7 @@ export function DashboardLayout({ title, subtitle, actions, children }: { title:
   }, [navigate]);
 
   async function logout() {
+    dashCache = null;
     await supabase.auth.signOut();
     navigate({ to: "/" });
   }

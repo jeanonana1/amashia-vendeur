@@ -2,7 +2,7 @@ import { askConfirm } from "@/lib/dialog";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { DashboardLayout } from "@/components/seller/dashboard/DashboardLayout";
-import { Loader2, Send } from "lucide-react";
+import { Loader2, Send, Pencil, MailCheck } from "lucide-react";
 import { IconCompte as User, IconNotifications as Bell, IconCadenas as Lock, IconFiltres as SlidersHorizontal, IconCarteBancaire as CreditCard, IconAide as HelpCircle, IconAppareilPhoto as Camera, IconDeconnexion as LogOut, IconPaiementSecurise as ShieldCheck, IconEtoile as Star } from "@/components/icons/AmachiaIcons";
 import { toast } from "sonner";
 import { PasswordInput } from "@/components/ui/password-input";
@@ -128,26 +128,61 @@ function ParametresPage() {
 type SaveFn = (patch: Partial<Profile>, ok?: string) => Promise<boolean>;
 
 function ProfileTab({ uid, email, p, save, setP }: { uid: string; email: string; p: Profile; save: SaveFn; setP: React.Dispatch<React.SetStateAction<Profile | null>> }) {
-  const [f, setF] = useState({ first_name: p.first_name, last_name: p.last_name, phone: cmDigits(p.phone) });
+  const initial = { first_name: p.first_name, last_name: p.last_name, phone: cmDigits(p.phone) };
+  const [f, setF] = useState(initial);
   const [newEmail, setNewEmail] = useState(email);
+  // les champs sont verrouillés : on ne peut les modifier qu'après avoir cliqué sur « Modifier mes informations »
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  // changement d'e-mail en attente de vérification (adresse en cours de confirmation)
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const check = async () => {
+      const { data } = await supabase.auth.getUser();
+      if (!alive) return;
+      const pend = (data.user as { new_email?: string | null } | null)?.new_email ?? null;
+      setPendingEmail(pend);
+      if (data.user?.email) setNewEmail((cur) => (editing ? cur : data.user!.email!));
+    };
+    void check();
+    const { data: sub } = supabase.auth.onAuthStateChange((ev) => { if (ev === "USER_UPDATED" || ev === "TOKEN_REFRESHED") void check(); });
+    const onFocus = () => void check();
+    window.addEventListener("focus", onFocus);
+    return () => { alive = false; sub.subscription.unsubscribe(); window.removeEventListener("focus", onFocus); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function cancel() { setF(initial); setNewEmail(email); setEditing(false); }
+
+  async function sendEmailChange(target: string) {
+    const { error } = await supabase.auth.updateUser({ email: target }, { emailRedirectTo: `${window.location.origin}/dashboard/parametres` });
+    if (error) {
+      toast.error(/already|registered|exists/i.test(error.message) ? "Cette adresse e-mail est déjà utilisée par un autre compte." : /rate|seconds/i.test(error.message) ? "Trop de demandes : patientez une minute avant de réessayer." : "Changement d'e-mail impossible : " + error.message);
+      return false;
+    }
+    setPendingEmail(target);
+    return true;
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!editing) return;
     if (f.first_name.trim().length < 2) return toast.error("Indiquez votre prénom");
-    if (f.phone && !/^\+?[\d\s]{8,16}$/.test(f.phone.trim())) return toast.error("Numéro de téléphone invalide");
+    if (f.phone) { const pe = cmPhoneError(cmDigits(f.phone)); if (pe) return toast.error(pe); }
+    const target = newEmail.trim().toLowerCase();
+    const emailChanged = !!target && target !== email.toLowerCase();
+    if (emailChanged && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(target)) return toast.error("Adresse e-mail invalide");
     setBusy(true);
-    if (f.phone) { const pe = cmPhoneError(cmDigits(f.phone)); if (pe) { toast.error(pe); return; } }
     const ok = await save({ first_name: f.first_name.trim(), last_name: f.last_name.trim(), phone: f.phone ? formatCm(cmDigits(f.phone)) : "" }, "Profil mis à jour");
     if (ok) window.dispatchEvent(new CustomEvent("amashia-profile", { detail: { name: f.first_name.trim() } }));
-    if (newEmail.trim() && newEmail.trim().toLowerCase() !== email.toLowerCase()) {
-      const { error } = await supabase.auth.updateUser({ email: newEmail.trim() });
-      if (error) toast.error("Changement d'e-mail impossible : " + error.message);
-      else toast.success("Un lien de confirmation a été envoyé à la nouvelle adresse e-mail.");
-    }
+    let emailOk = true;
+    if (emailChanged) emailOk = await sendEmailChange(target);
     setBusy(false);
+    if (ok && emailOk) setEditing(false);
   }
 
   async function uploadAvatar(file?: File) {
@@ -172,29 +207,58 @@ function ProfileTab({ uid, email, p, save, setP }: { uid: string; email: string;
     }
   }
 
+  const lockedCls = `${inputCls} disabled:cursor-not-allowed disabled:opacity-100 disabled:bg-secondary/40 disabled:text-foreground`;
   return (
     <form onSubmit={submit} className="space-y-5">
-      <h3 className="font-bold text-lg">Informations du profil</h3>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="font-bold text-lg">Informations du profil</h3>
+        {!editing && (
+          <button type="button" onClick={() => setEditing(true)} className="inline-flex items-center gap-2 rounded-full border border-primary/50 bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/15">
+            <Pencil size={14} /> Modifier mes informations
+          </button>
+        )}
+      </div>
       <div className="flex items-center gap-5">
         {p.avatar_url
           ? <img src={p.avatar_url} alt="" className="h-20 w-20 rounded-2xl object-cover" />
           : <div className="w-20 h-20 rounded-2xl bg-gradient-primary grid place-items-center text-black text-2xl font-extrabold">{(f.first_name || "V")[0]?.toUpperCase()}</div>}
-        <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-secondary text-sm disabled:opacity-50">
-            {uploading ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />} Changer la photo
-          </button>
-          {p.avatar_url && <button type="button" onClick={async () => { if (await save({ avatar_url: null }, "Photo retirée")) window.dispatchEvent(new CustomEvent("amashia-profile", { detail: { avatar: null } })); }} className="px-4 py-2 rounded-full text-sm text-muted-foreground hover:text-foreground">Retirer</button>}
-          <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { void uploadAvatar(e.target.files?.[0]); e.target.value = ""; }} />
-        </div>
+        {editing && (
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-secondary text-sm disabled:opacity-50">
+              {uploading ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />} Changer la photo
+            </button>
+            {p.avatar_url && <button type="button" onClick={async () => { if (await save({ avatar_url: null }, "Photo retirée")) window.dispatchEvent(new CustomEvent("amashia-profile", { detail: { avatar: null } })); }} className="px-4 py-2 rounded-full text-sm text-muted-foreground hover:text-foreground">Retirer</button>}
+            <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { void uploadAvatar(e.target.files?.[0]); e.target.value = ""; }} />
+          </div>
+        )}
       </div>
       <div className="grid md:grid-cols-2 gap-4">
-        <label className="block"><span className="block text-sm mb-2">Prénom *</span><input className={inputCls} value={f.first_name} onChange={(e) => setF({ ...f, first_name: e.target.value })} maxLength={60} /></label>
-        <label className="block"><span className="block text-sm mb-2">Nom</span><input className={inputCls} value={f.last_name} onChange={(e) => setF({ ...f, last_name: e.target.value })} maxLength={60} /></label>
-        <label className="block"><span className="block text-sm mb-2">E-mail de connexion</span><input type="email" className={inputCls} value={newEmail} onChange={(e) => setNewEmail(e.target.value)} /></label>
-        <label className="block"><span className="block text-sm mb-2">Téléphone</span><PhoneInput className={inputCls} value={f.phone} onChange={(v) => setF({ ...f, phone: v })} /></label>
+        <label className="block"><span className="block text-sm mb-2">Prénom *</span><input disabled={!editing} className={lockedCls} value={f.first_name} onChange={(e) => setF({ ...f, first_name: e.target.value })} maxLength={60} /></label>
+        <label className="block"><span className="block text-sm mb-2">Nom</span><input disabled={!editing} className={lockedCls} value={f.last_name} onChange={(e) => setF({ ...f, last_name: e.target.value })} maxLength={60} /></label>
+        <label className="block"><span className="block text-sm mb-2">E-mail de connexion</span><input disabled={!editing} type="email" className={lockedCls} value={newEmail} onChange={(e) => setNewEmail(e.target.value)} />
+          {editing && <span className="mt-1.5 block text-xs text-muted-foreground">Si vous changez d'adresse, un e-mail de vérification sera envoyé : la nouvelle adresse n'est utilisée qu'après confirmation.</span>}
+        </label>
+        <label className="block"><span className="block text-sm mb-2">Téléphone</span><PhoneInput disabled={!editing} className={lockedCls} value={f.phone} onChange={(v) => setF({ ...f, phone: v })} /></label>
       </div>
+
+      {pendingEmail && (
+        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+          <p className="flex items-center gap-2 font-semibold"><MailCheck size={16} className="text-amber-500" /> Vérification de votre nouvelle adresse e-mail en cours</p>
+          <p className="mt-1.5 text-muted-foreground">Un e-mail de confirmation a été envoyé à <b className="text-foreground break-all">{pendingEmail}</b>. Ouvrez-le et cliquez sur le lien pour valider le changement (pensez aux spams). Pour votre sécurité, un e-mail de confirmation est aussi envoyé à votre adresse actuelle (<span className="break-all">{email}</span>) : confirmez les deux.</p>
+          <p className="mt-1.5 text-muted-foreground">Tant que ce n'est pas confirmé, vous vous connectez toujours avec <b className="text-foreground break-all">{email}</b>.</p>
+          <button type="button" disabled={busy} onClick={async () => { setBusy(true); if (await sendEmailChange(pendingEmail)) toast.success("E-mail de vérification renvoyé"); setBusy(false); }} className="mt-3 inline-flex items-center gap-2 rounded-full bg-secondary px-4 py-2 text-xs font-semibold disabled:opacity-50">
+            <Send size={13} /> Renvoyer l'e-mail de vérification
+          </button>
+        </div>
+      )}
+
       <p className="text-xs text-muted-foreground">Le nom, le logo et la description visibles par les clients se règlent dans <Link to="/dashboard/boutique" className="text-primary hover:underline">Ma Boutique</Link>.</p>
-      <button type="submit" disabled={busy} className={btn}>{busy && <Loader2 size={15} className="animate-spin" />} Enregistrer</button>
+      {editing && (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={cancel} disabled={busy} className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-secondary font-semibold disabled:opacity-50">Annuler</button>
+          <button type="submit" disabled={busy} className={btn}>{busy && <Loader2 size={15} className="animate-spin" />} Enregistrer</button>
+        </div>
+      )}
     </form>
   );
 }

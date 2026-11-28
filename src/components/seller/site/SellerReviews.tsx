@@ -32,9 +32,15 @@ export function SellerReviews() {
   useEffect(() => {
     void (supabase as any).rpc("seller_home_video").then(({ data }: { data: { url?: string } | null }) => setVideo(data ?? {}));
   }, []);
+  // note mise à jour en direct : relue toutes les 30 s et au retour sur l'onglet
   useEffect(() => {
-    void (supabase as any).rpc("seller_platform_reviews_public").then(({ data }: { data: Data | null }) =>
+    const load = () => void (supabase as any).rpc("seller_platform_reviews_public").then(({ data }: { data: Data | null }) =>
       setData(data ?? { total: 0, avg: null, dist: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 }, items: [] }));
+    load();
+    const t = window.setInterval(load, 30_000);
+    const onVis = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { window.clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
   }, []);
   const empty = data !== null && data.total === 0;
   return (
@@ -98,13 +104,14 @@ function ScoreCard({ data }: { data: Data | null }) {
     io.observe(el);
     return () => { io.disconnect(); cancelAnimationFrame(raf); };
   }, [data, total]);
-  const on = total ? Math.min(5, Math.ceil(k * 5.2 * (avg / 5))) : 0;
+  // étoiles remplies selon la note exacte (ex. 4,5 → 4 étoiles et demie)
+  const shown = total ? avg * Math.min(1, k * 1.2) : 0;
   return (
     <div ref={ref} className="score">
       <div className="score__top">
         <span className="score__avg" style={total ? undefined : { opacity: 0.3 }}>{fmt1(total ? avg * Math.min(1, k * 1.2) : 0)}</span>
         <div className="score__meta">
-          <span className="score__stars" aria-label={total ? `${fmt1(avg)} sur 5` : "Pas encore d'avis"}>{"★".repeat(on)}<span className="off">{"★".repeat(5 - on)}</span></span>
+          <span className="score__stars" aria-label={total ? `${fmt1(avg)} sur 5` : "Pas encore d'avis"}><ExactStars value={shown} /></span>
           <span className="score__count">{total ? <><span>{Math.round(total * k)}</span> avis de vendeur{total > 1 ? "s" : ""}</> : "Aucun avis pour le moment"}</span>
         </div>
       </div>
@@ -173,5 +180,22 @@ function ReviewsVideo({ url, poster }: { url?: string; poster?: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** 5 étoiles remplies au dixième près : chaque étoile est remplie selon la part de note qui lui revient. */
+function ExactStars({ value }: { value: number }) {
+  return (
+    <>
+      {[0, 1, 2, 3, 4].map((i) => {
+        const fill = Math.max(0, Math.min(1, value - i));
+        return (
+          <span key={i} className="relative inline-block">
+            <span className="off">★</span>
+            <span aria-hidden className="absolute inset-y-0 left-0 overflow-hidden" style={{ width: `${fill * 100}%` }}>★</span>
+          </span>
+        );
+      })}
+    </>
   );
 }

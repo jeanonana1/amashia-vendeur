@@ -10,6 +10,8 @@ export const getRouter = () => {
     context: { queryClient },
     scrollRestoration: true,
     defaultPreloadStaleTime: 0,
+    // les pages du tableau de bord sont préchargées au survol / toucher du lien : ouverture instantanée
+    defaultPreload: "intent",
   });
 
   return router;

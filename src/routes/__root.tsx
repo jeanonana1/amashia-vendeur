@@ -12,7 +12,8 @@ import {
 
 import appCss from "../styles.css?url";
 import { ThemeProvider } from "@/components/theme-provider";
-import { Toaster, toast } from "sonner";
+import { toast } from "sonner";
+import { Toaster } from "@/components/ui/sonner";
 import { useEffect } from "react";
 import { DialogHost } from "@/lib/dialog";
 import { installToastSounds } from "@/lib/sound";
@@ -158,7 +159,7 @@ function RootComponent() {
       <ThemeProvider>
         <Outlet />
         <ScrollToTop />
-        <Toaster richColors position="top-right" />
+        <Toaster />
         <DialogHost />
       </ThemeProvider>
     </QueryClientProvider>

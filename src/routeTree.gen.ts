@@ -30,6 +30,7 @@ import { Route as DashboardCandidatureRouteImport } from './routes/dashboard.can
 import { Route as DashboardClientsRouteImport } from './routes/dashboard.clients'
 import { Route as DashboardCommandesRouteImport } from './routes/dashboard.commandes'
 import { Route as DashboardCommissionsRouteImport } from './routes/dashboard.commissions'
+import { Route as DashboardLiensRouteImport } from './routes/dashboard.liens'
 import { Route as DashboardLivraisonRouteImport } from './routes/dashboard.livraison'
 import { Route as DashboardNotificationsRouteImport } from './routes/dashboard.notifications'
 import { Route as DashboardPaiementsRouteImport } from './routes/dashboard.paiements'
@@ -149,6 +150,11 @@ const DashboardCommissionsRoute = DashboardCommissionsRouteImport.update({
   path: '/commissions',
   getParentRoute: () => DashboardRoute,
 } as any)
+const DashboardLiensRoute = DashboardLiensRouteImport.update({
+  id: '/liens',
+  path: '/liens',
+  getParentRoute: () => DashboardRoute,
+} as any)
 const DashboardLivraisonRoute = DashboardLivraisonRouteImport.update({
   id: '/livraison',
   path: '/livraison',
@@ -238,6 +244,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/clients': typeof DashboardClientsRoute
   '/dashboard/commandes': typeof DashboardCommandesRoute
   '/dashboard/commissions': typeof DashboardCommissionsRoute
+  '/dashboard/liens': typeof DashboardLiensRoute
   '/dashboard/livraison': typeof DashboardLivraisonRoute
   '/dashboard/notifications': typeof DashboardNotificationsRoute
   '/dashboard/paiements': typeof DashboardPaiementsRoute
@@ -273,6 +280,7 @@ export interface FileRoutesByTo {
   '/dashboard/clients': typeof DashboardClientsRoute
   '/dashboard/commandes': typeof DashboardCommandesRoute
   '/dashboard/commissions': typeof DashboardCommissionsRoute
+  '/dashboard/liens': typeof DashboardLiensRoute
   '/dashboard/livraison': typeof DashboardLivraisonRoute
   '/dashboard/notifications': typeof DashboardNotificationsRoute
   '/dashboard/paiements': typeof DashboardPaiementsRoute
@@ -310,6 +318,7 @@ export interface FileRoutesById {
   '/dashboard/clients': typeof DashboardClientsRoute
   '/dashboard/commandes': typeof DashboardCommandesRoute
   '/dashboard/commissions': typeof DashboardCommissionsRoute
+  '/dashboard/liens': typeof DashboardLiensRoute
   '/dashboard/livraison': typeof DashboardLivraisonRoute
   '/dashboard/notifications': typeof DashboardNotificationsRoute
   '/dashboard/paiements': typeof DashboardPaiementsRoute
@@ -348,6 +357,7 @@ export interface FileRouteTypes {
     | '/dashboard/clients'
     | '/dashboard/commandes'
     | '/dashboard/commissions'
+    | '/dashboard/liens'
     | '/dashboard/livraison'
     | '/dashboard/notifications'
     | '/dashboard/paiements'
@@ -383,6 +393,7 @@ export interface FileRouteTypes {
     | '/dashboard/clients'
     | '/dashboard/commandes'
     | '/dashboard/commissions'
+    | '/dashboard/liens'
     | '/dashboard/livraison'
     | '/dashboard/notifications'
     | '/dashboard/paiements'
@@ -419,6 +430,7 @@ export interface FileRouteTypes {
     | '/dashboard/clients'
     | '/dashboard/commandes'
     | '/dashboard/commissions'
+    | '/dashboard/liens'
     | '/dashboard/livraison'
     | '/dashboard/notifications'
     | '/dashboard/paiements'
@@ -601,6 +613,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardCommissionsRouteImport
       parentRoute: typeof DashboardRoute
     }
+    '/dashboard/liens': {
+      id: '/dashboard/liens'
+      path: '/liens'
+      fullPath: '/dashboard/liens'
+      preLoaderRoute: typeof DashboardLiensRouteImport
+      parentRoute: typeof DashboardRoute
+    }
     '/dashboard/livraison': {
       id: '/dashboard/livraison'
       path: '/livraison'
@@ -704,6 +723,7 @@ interface DashboardRouteChildren {
   DashboardClientsRoute: typeof DashboardClientsRoute
   DashboardCommandesRoute: typeof DashboardCommandesRoute
   DashboardCommissionsRoute: typeof DashboardCommissionsRoute
+  DashboardLiensRoute: typeof DashboardLiensRoute
   DashboardLivraisonRoute: typeof DashboardLivraisonRoute
   DashboardNotificationsRoute: typeof DashboardNotificationsRoute
   DashboardPaiementsRoute: typeof DashboardPaiementsRoute
@@ -727,6 +747,7 @@ const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardClientsRoute: DashboardClientsRoute,
   DashboardCommandesRoute: DashboardCommandesRoute,
   DashboardCommissionsRoute: DashboardCommissionsRoute,
+  DashboardLiensRoute: DashboardLiensRoute,
   DashboardLivraisonRoute: DashboardLivraisonRoute,
   DashboardNotificationsRoute: DashboardNotificationsRoute,
   DashboardPaiementsRoute: DashboardPaiementsRoute,

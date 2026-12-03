@@ -20,7 +20,7 @@ import { detectSubcategory } from "@/lib/autoCategory";
 import { useTaxonomy } from "@/lib/categories";
 import { Select } from "@/components/ui/app-select";
 
-type ProductSearch = { id?: string };
+type ProductSearch = { id?: string; name?: string; ref?: string };
 
 // Preset attributes with their default values
 const DEFAULT_ATTR_PRESETS: Record<string, { values: string[]; type: "text" | "color" | "size" }> = {
@@ -41,6 +41,9 @@ export const Route = createFileRoute("/dashboard/produits/ajouter")({
   head: () => ({ meta: [{ title: "Ajouter un produit — Amachia Seller" }, { name: "description", content: "Ajouter un produit : votre espace vendeur Amachia pour gérer votre activité." }, { property: "og:title", content: "Ajouter un produit — Amachia Seller" }, { property: "og:description", content: "Ajouter un produit : votre espace vendeur Amachia pour gérer votre activité." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   validateSearch: (search: Record<string, unknown>): ProductSearch => ({
     id: typeof search.id === "string" ? search.id : undefined,
+    // pré-remplissage depuis Amachia Insights (« Ajouter ce produit à ma boutique »)
+    name: typeof search.name === "string" ? search.name.slice(0, 150) : undefined,
+    ref: typeof search.ref === "string" && /^[0-9a-f-]{36}$/i.test(search.ref) ? search.ref : undefined,
   }),
   component: AddProductPage,
 });
@@ -211,7 +214,7 @@ function AddProductPage() {
     : DEFAULT_ATTR_PRESETS;
   const BRANDS = taxonomy?.brands.map((b) => b.name) ?? [];
   const navigate = useNavigate();
-  const { id: editId } = useSearch({ from: "/dashboard/produits/ajouter" });
+  const { id: editId, name: prefillName, ref: prefillRef } = useSearch({ from: "/dashboard/produits/ajouter" });
   const fileRef = useRef<HTMLInputElement>(null);
   const vfileRef = useRef<HTMLInputElement>(null);
 
@@ -226,6 +229,11 @@ function AddProductPage() {
   const [refId, setRefId] = useState<string | null>(null);
   const [condition, setCondition] = useState("neuf");
   const [warranty, setWarranty] = useState("0");
+  useEffect(() => {
+    if (editId) return;
+    if (prefillName) setForm((f) => (f.name ? f : { ...f, name: prefillName }));
+    if (prefillRef) setRefId(prefillRef);
+  }, [editId, prefillName, prefillRef]);
   const [attrs, setAttrs] = useState<Attr[]>([]);
   const [specs, setSpecs] = useState<Spec[]>([]);
   const [newAttr, setNewAttr] = useState({ name: "", values: "" });

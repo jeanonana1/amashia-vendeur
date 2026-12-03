@@ -30,6 +30,7 @@ import { Route as DashboardCandidatureRouteImport } from './routes/dashboard.can
 import { Route as DashboardClientsRouteImport } from './routes/dashboard.clients'
 import { Route as DashboardCommandesRouteImport } from './routes/dashboard.commandes'
 import { Route as DashboardCommissionsRouteImport } from './routes/dashboard.commissions'
+import { Route as DashboardInsightsRouteImport } from './routes/dashboard.insights'
 import { Route as DashboardLiensRouteImport } from './routes/dashboard.liens'
 import { Route as DashboardLivraisonRouteImport } from './routes/dashboard.livraison'
 import { Route as DashboardNotificationsRouteImport } from './routes/dashboard.notifications'
@@ -151,6 +152,11 @@ const DashboardCommissionsRoute = DashboardCommissionsRouteImport.update({
   path: '/commissions',
   getParentRoute: () => DashboardRoute,
 } as any)
+const DashboardInsightsRoute = DashboardInsightsRouteImport.update({
+  id: '/insights',
+  path: '/insights',
+  getParentRoute: () => DashboardRoute,
+} as any)
 const DashboardLiensRoute = DashboardLiensRouteImport.update({
   id: '/liens',
   path: '/liens',
@@ -250,6 +256,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/clients': typeof DashboardClientsRoute
   '/dashboard/commandes': typeof DashboardCommandesRoute
   '/dashboard/commissions': typeof DashboardCommissionsRoute
+  '/dashboard/insights': typeof DashboardInsightsRoute
   '/dashboard/liens': typeof DashboardLiensRoute
   '/dashboard/livraison': typeof DashboardLivraisonRoute
   '/dashboard/notifications': typeof DashboardNotificationsRoute
@@ -287,6 +294,7 @@ export interface FileRoutesByTo {
   '/dashboard/clients': typeof DashboardClientsRoute
   '/dashboard/commandes': typeof DashboardCommandesRoute
   '/dashboard/commissions': typeof DashboardCommissionsRoute
+  '/dashboard/insights': typeof DashboardInsightsRoute
   '/dashboard/liens': typeof DashboardLiensRoute
   '/dashboard/livraison': typeof DashboardLivraisonRoute
   '/dashboard/notifications': typeof DashboardNotificationsRoute
@@ -326,6 +334,7 @@ export interface FileRoutesById {
   '/dashboard/clients': typeof DashboardClientsRoute
   '/dashboard/commandes': typeof DashboardCommandesRoute
   '/dashboard/commissions': typeof DashboardCommissionsRoute
+  '/dashboard/insights': typeof DashboardInsightsRoute
   '/dashboard/liens': typeof DashboardLiensRoute
   '/dashboard/livraison': typeof DashboardLivraisonRoute
   '/dashboard/notifications': typeof DashboardNotificationsRoute
@@ -366,6 +375,7 @@ export interface FileRouteTypes {
     | '/dashboard/clients'
     | '/dashboard/commandes'
     | '/dashboard/commissions'
+    | '/dashboard/insights'
     | '/dashboard/liens'
     | '/dashboard/livraison'
     | '/dashboard/notifications'
@@ -403,6 +413,7 @@ export interface FileRouteTypes {
     | '/dashboard/clients'
     | '/dashboard/commandes'
     | '/dashboard/commissions'
+    | '/dashboard/insights'
     | '/dashboard/liens'
     | '/dashboard/livraison'
     | '/dashboard/notifications'
@@ -441,6 +452,7 @@ export interface FileRouteTypes {
     | '/dashboard/clients'
     | '/dashboard/commandes'
     | '/dashboard/commissions'
+    | '/dashboard/insights'
     | '/dashboard/liens'
     | '/dashboard/livraison'
     | '/dashboard/notifications'
@@ -625,6 +637,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardCommissionsRouteImport
       parentRoute: typeof DashboardRoute
     }
+    '/dashboard/insights': {
+      id: '/dashboard/insights'
+      path: '/insights'
+      fullPath: '/dashboard/insights'
+      preLoaderRoute: typeof DashboardInsightsRouteImport
+      parentRoute: typeof DashboardRoute
+    }
     '/dashboard/liens': {
       id: '/dashboard/liens'
       path: '/liens'
@@ -742,6 +761,7 @@ interface DashboardRouteChildren {
   DashboardClientsRoute: typeof DashboardClientsRoute
   DashboardCommandesRoute: typeof DashboardCommandesRoute
   DashboardCommissionsRoute: typeof DashboardCommissionsRoute
+  DashboardInsightsRoute: typeof DashboardInsightsRoute
   DashboardLiensRoute: typeof DashboardLiensRoute
   DashboardLivraisonRoute: typeof DashboardLivraisonRoute
   DashboardNotificationsRoute: typeof DashboardNotificationsRoute
@@ -767,6 +787,7 @@ const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardClientsRoute: DashboardClientsRoute,
   DashboardCommandesRoute: DashboardCommandesRoute,
   DashboardCommissionsRoute: DashboardCommissionsRoute,
+  DashboardInsightsRoute: DashboardInsightsRoute,
   DashboardLiensRoute: DashboardLiensRoute,
   DashboardLivraisonRoute: DashboardLivraisonRoute,
   DashboardNotificationsRoute: DashboardNotificationsRoute,

@@ -8,7 +8,7 @@ import { useEffect, useState, ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { ensureSellerProfile } from "@/lib/sellerProfile";
 import { money, useNavBadges, useSellerStats } from "@/lib/sellerStats";
-import { Users, Megaphone, Sun, Moon, Volume2, VolumeX, AppWindow, PackagePlus } from "lucide-react";
+import { Users, Megaphone, Sun, Moon, Volume2, VolumeX, AppWindow, PackagePlus, Sparkles } from "lucide-react";
 import { IconTableauDeBord as LayoutDashboard, IconBoutique as Store, IconColis as Package, IconPanier as ShoppingCart, IconCarteBancaire as CreditCard, IconLivraison as Truck, IconStatistiques as BarChart3, IconEtoile as Star, IconNotifications as Bell, IconMessages as MessageSquare, IconParametres as Settings, IconDeconnexion as LogOut, IconRetourProduit as RotateCcw, IconPortefeuille as Wallet, IconChevronBas as ChevronDown, IconMenu as Menu, IconFermer as X, IconAlerte as AlertTriangle, IconPourcentage as Percent, IconLien as Link2 } from "@/components/icons/AmachiaIcons";
 import { useTheme } from "@/components/theme-provider";
 import { SellerLogo } from "@/components/seller/SellerLogo";
@@ -36,6 +36,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
   ] },
   { title: "Croissance", items: [
     { icon: BarChart3, label: "Analytique", to: "/dashboard/analytique" },
+    { icon: Sparkles, label: "Insights", to: "/dashboard/insights" },
     { icon: Megaphone, label: "Promotions", to: "/dashboard/promotions" },
     { icon: Star, label: "Sponsoring", to: "/dashboard/sponsoring" },
     { icon: Link2, label: "Liens de partage", to: "/dashboard/liens" },

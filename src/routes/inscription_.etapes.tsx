@@ -477,7 +477,7 @@ function Page() {
               </div>
               <label className="flex items-start gap-3 text-sm cursor-pointer">
                 <input type="checkbox" checked={data.acceptTerms} onChange={(e) => set("acceptTerms", e.target.checked)} className="mt-1 accent-primary" />
-                <span>J'accepte les <a className="text-primary">conditions d'utilisation</a> et la <a className="text-primary">politique de confidentialité</a></span>
+                <span>J'accepte les <a href="https://amachia.com/legal/terms" target="_blank" rel="noreferrer" className="text-primary underline">conditions d'utilisation</a> et la <a href="https://amachia.com/legal/privacy" target="_blank" rel="noreferrer" className="text-primary underline">politique de confidentialité</a></span>
               </label>
               <label className="flex items-start gap-3 text-sm cursor-pointer">
                 <input type="checkbox" checked={data.notifications} onChange={(e) => set("notifications", e.target.checked)} className="mt-1 accent-primary" />

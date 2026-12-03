@@ -752,7 +752,7 @@ function AddProductPage() {
               </div>
               <p className="text-xs text-muted-foreground -mt-2">L'agent SEO génère titre, description à puces, mots-clés, meta et score de conversion.</p>
               <div><label className="block text-sm mb-2">Nom du produit *</label><input value={form.name} onChange={(e) => set("name", e.target.value)} className={inp} /></div>
-              <RefMatch title={form.name} value={refId} onChange={setRefId} />
+              <RefMatch title={form.name} imageUrl={images.find((i) => i.existing && /^https:\/\//.test(i.preview))?.preview} value={refId} onChange={setRefId} />
               <div className="grid grid-cols-2 gap-3">
                 <div><label className="block text-sm mb-2">État</label>
                   <select value={condition} onChange={(e) => setCondition(e.target.value)} className={inp}>
@@ -1313,9 +1313,19 @@ function BottomBar({ children }: { children: React.ReactNode }) {
 }
 
 /** « Ce produit ressemble à X. Est-ce le même ? » : rattache la fiche au même produit de référence que d'autres vendeurs. */
-function RefMatch({ title, value, onChange }: { title: string; value: string | null; onChange: (v: string | null) => void }) {
-  type Sug = { ref_id: string; title: string; brand: string | null; score: number; image: string | null; variants: string[] };
+function RefMatch({ title, imageUrl, value, onChange }: { title: string; imageUrl?: string; value: string | null; onChange: (v: string | null) => void }) {
+  type Sug = { ref_id: string; title: string; brand: string | null; score: number; image: string | null; variants: string[]; byImage?: boolean };
   const [sugs, setSugs] = useState<Sug[]>([]);
+  const [imgSugs, setImgSugs] = useState<Sug[]>([]);
+  // photo proche (reconnaissance d'image côté serveur) : sert seulement à proposer, le vendeur confirme
+  useEffect(() => {
+    if (!imageUrl) { setImgSugs([]); return; }
+    let alive = true;
+    void supabase.functions.invoke("image-embed", { body: { mode: "match", image_url: imageUrl } })
+      .then(({ data }) => { if (alive) setImgSugs(((data as { matches?: Sug[] } | null)?.matches ?? []).map((m) => ({ ...m, byImage: true }))); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [imageUrl]);
   const [dismissed, setDismissed] = useState(false);
   useEffect(() => {
     const t = title.trim();
@@ -1326,7 +1336,8 @@ function RefMatch({ title, value, onChange }: { title: string; value: string | n
     }, 700);
     return () => clearTimeout(h);
   }, [title]);
-  const chosen = sugs.find((s) => s.ref_id === value);
+  const all = [...imgSugs, ...sugs.filter((x) => !imgSugs.some((y) => y.ref_id === x.ref_id))];
+  const chosen = all.find((s) => s.ref_id === value);
   if (value && chosen) return (
     <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm">
       <span>Rattaché au produit de référence : <b>{chosen.title}</b>. Choisissez bien votre variante (couleur, taille) dans les attributs.</span>
@@ -1334,14 +1345,15 @@ function RefMatch({ title, value, onChange }: { title: string; value: string | n
     </div>
   );
   if (value) return <p className="text-xs text-emerald-600">Fiche rattachée à un produit de référence.</p>;
-  if (dismissed || !sugs.length) return null;
-  const s = sugs[0];
+  if (dismissed || !all.length) return null;
+  const s = all[0];
   return (
     <div className="rounded-xl border border-primary/40 bg-primary/5 p-3 text-sm">
       <div className="flex gap-3">
         {s.image && <img src={s.image} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />}
         <div className="min-w-0">
           <p>Ce produit ressemble à <b>{s.title}</b>{s.brand ? ` (${s.brand})` : ""}. Est-ce exactement le même ?</p>
+          {s.byImage && <p className="text-[11px] text-muted-foreground">Proposé grâce à votre photo.</p>}
           {s.variants.length > 0 && <p className="mt-0.5 text-xs text-muted-foreground">Variantes existantes : {s.variants.slice(0, 6).join(", ")}</p>}
         </div>
       </div>

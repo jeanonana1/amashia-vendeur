@@ -46,10 +46,26 @@ livreurs et vendeurs n'y accèdent que par des fonctions contrôlées.
 - **Site vendeur** : fenêtre « Nouvelle commande à confirmer » (compte à rebours, J'ai le produit / Je ne l'ai pas) et « Vous avez perdu une vente » (réapparaît tant qu'elle n'est pas lue), page « Ventes perdues » (taux de ruptures, contestation), boutons « Confirmer le stock » / « Je n'ai plus ce produit », bouton « En rupture », suggestion « Ce produit ressemble à X. Est-ce le même ? », état et garantie.
 - **Admin → Commandes** : « Produits indisponibles » (tableau de bord, file d'appels avec script, détail, actions manuelles), « Remboursements mobiles », « Paramètres indisponibilités ». **Admin → Produits → Produits à vérifier**.
 
-## Variables d'environnement
+## Reconnaissance d'image (Google Gemini Embedding 2)
 
-Aucune nouvelle. La reconnaissance d'image (empreintes de photos) est prévue pour plus tard : il faudra une clé d'un service
-d'empreintes d'images ; le seuil est déjà réglable (`image_similarity`).
+- Migration `integration-reconnaissance-image.sql` : pgvector, `product_image_embeddings` (768 dimensions, normalisées, modèle enregistré
+  avec chaque empreinte, index HNSW, distance cosinus), file `image_embed_jobs` (nouvelles tentatives espacées : 2, 4, 8… min ; un 429 ne
+  consomme pas d'essai), journal des appels `ai_usage_log`, état `image_ai_state`, tâche planifiée `image-embed` (chaque minute, lots de 5).
+- Fonction serveur `supabase/functions/image-embed` (seule à lire la clé) : réduit les JPEG/PNG à 512 px (WebP envoyées telles quelles),
+  appelle `models/{GEMINI_EMBEDDING_MODEL}:embedContent` avec `output_dimensionality: 768`.
+  Mode `sweep` (file) et mode `match` (site vendeur, utilisateur connecté : photo → produits de référence proches).
+- Utilisation : suggestion « Ce produit ressemble à X » (photo + nom), « produits similaires » (priorité 3) de la réattribution,
+  « Produits à vérifier » de l'admin. L'image ne décide jamais seule : le vendeur ou l'admin confirme.
+- Sans clé ou clé refusée : désactivation propre (message dans l'admin → Paramètres indisponibilités, et dans les journaux du serveur),
+  les suggestions continuent par le nom. Changer de modèle : mettre `GEMINI_EMBEDDING_MODEL`, puis « Calculer les empreintes manquantes ».
+- Palier gratuit puis payant : rien à modifier dans le code le jour où la facturation est activée sur la même clé.
+
+## Variables d'environnement et secrets
+
+| Nom | Où | Valeur |
+|---|---|---|
+| `GEMINI_API_KEY` | Supabase → Edge Functions → Secrets (et `.env.local` en local, jamais commité) | clé Google AI Studio |
+| `GEMINI_EMBEDDING_MODEL` | Supabase → Edge Functions → Secrets (facultatif) | `gemini-embedding-2` par défaut |
 
 ## Paramètres à régler avant la mise en production (Admin → Paramètres indisponibilités)
 

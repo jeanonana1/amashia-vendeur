@@ -24,3 +24,12 @@ export async function signInSeller(opts: { email?: string; phone?: string; passw
   if (/not confirmed/i.test(error.message)) return "Adresse e-mail pas encore confirmée : ouvrez le lien reçu par e-mail.";
   return error.message;
 }
+
+export type EmailKind = { exists: boolean; seller?: boolean; customer?: boolean; confirmed?: boolean; name?: string | null };
+
+/** L'adresse a-t-elle déjà un compte vendeur et/ou client ? (prénom seulement) */
+export async function emailKind(email: string): Promise<EmailKind> {
+  const { data, error } = await (supabase as any).rpc("account_email_kind", { _email: email });
+  if (error || !data) return { exists: false };
+  return data as EmailKind;
+}

@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Send, Check, FileText, Loader2, LocateFixed, Pencil } from "lucide-react";
 import { IconMobileMoney as Smartphone, IconCarteBancaire as CreditCard, IconLocalisation as MapPin, IconPaiementSecurise as ShieldCheck, IconEmail as Mail, IconImporter as Upload, IconAppareilPhoto as Camera, IconFermer as X, IconBoutique as Store, IconAccueil as Home, IconHorloge as Clock } from "@/components/icons/AmachiaIcons";
 import { OPEN_CITIES, isOpenCity, useCmLocations } from "@/lib/cmLocations";
-import { accountHint, signInSeller, type AccountHint } from "@/lib/sellerLogin";
+import { accountHint, emailKind, signInSeller, type AccountHint } from "@/lib/sellerLogin";
 import { preferredLang, setSellerLang } from "@/lib/sellerLang";
 import { PasswordInput } from "@/components/ui/password-input";
 import { PhoneInput } from "@/components/seller/PhoneInput";
@@ -126,6 +126,9 @@ function Page() {
 
   // Compte déjà existant : détecté dès la saisie de l'e-mail ou du numéro
   const [hint, setHint] = useState<(AccountHint & { key: string }) | null>(null);
+  /** L'e-mail a déjà un compte client : proposer de l'utiliser aussi pour l'espace vendeur. */
+  const [clientLink, setClientLink] = useState<{ email: string; name: string | null; key: string } | null>(null);
+  const [linked, setLinked] = useState(false);
   const [hintOpen, setHintOpen] = useState(false);
   const dismissed = useRef(new Set<string>());
   useEffect(() => {
@@ -141,12 +144,16 @@ function Page() {
       if (phoneOk) tries.push([`p:${digits}`, { phone: digits }]);
       for (const [key, q] of tries) {
         if (dismissed.current.has(key)) continue;
+        if (q.email) {
+          const k = await emailKind(q.email);
+          if (k.exists && !k.seller) { if (!linked) setClientLink({ email: q.email, name: k.name ?? null, key }); return; }
+        }
         const h = await accountHint(q);
         if (h.exists) { setHint({ ...h, key }); setHintOpen(true); return; }
       }
     }, 650);
     return () => window.clearTimeout(t);
-  }, [data.email, data.phone, step]);
+  }, [data.email, data.phone, step, linked]);
 
   async function sendCode(emailOverride?: string) {
     if (!data.acceptTerms) { toast.error("Vous devez accepter les conditions"); return; }
@@ -154,6 +161,8 @@ function Page() {
     const email = emailOverride ?? data.email;
     const resend = otpSent && !fresh;
     if (cooldown > 0 && !fresh) return;
+    // adresse déjà confirmée sur le site client : aucun code n'est envoyé
+    if (linked && !fresh) { setOtpSent(true); setExisting(true); return; }
     setLoading(true);
     try {
       const metadata = { account_type: type, first_name: data.firstName, last_name: data.lastName, phone: formatCm(cmDigits(data.phone)), seller_profile: buildProfile() };
@@ -188,8 +197,10 @@ function Page() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { toast.error("Adresse e-mail invalide."); return; }
     if (email === data.email.trim().toLowerCase()) { setEditEmail(false); return; }
     setLoading(true);
-    const h = await accountHint({ email });
+    const k = await emailKind(email);
+    const h = k.exists && !k.seller ? { exists: false } : await accountHint({ email });
     setLoading(false);
+    if (k.exists && !k.seller) { setClientLink({ email, name: k.name ?? null, key: `e:${email}` }); return; }
     if (h.exists) {
       toast.error("Cette adresse e-mail est déjà utilisée par un compte Amachia.");
       setHint({ ...h, key: `e:${email}` }); setHintOpen(true); return;
@@ -441,6 +452,8 @@ function Page() {
                   <button onClick={() => void sendCode()} disabled={loading || !data.acceptTerms || editEmail} className="w-full py-3 rounded-full bg-primary text-black font-semibold hover:brightness-95 transition flex items-center justify-center gap-2 disabled:opacity-50">
                     <Send size={16} /> {loading ? "Envoi..." : "Recevoir mon code"}
                   </button>
+                ) : linked ? (
+                  <p className="text-sm">Votre adresse e-mail est déjà confirmée (compte client Amachia) : aucun code ne vous est envoyé. Cliquez sur <span className="font-semibold">« Continuer »</span> pour terminer votre inscription vendeur.</p>
                 ) : existing ? (
                   <p className="text-sm">Cette adresse a déjà un compte Amachia. Cliquez sur <span className="font-semibold">« Continuer »</span> pour vous connecter avec votre mot de passe.</p>
                 ) : (
@@ -479,6 +492,16 @@ function Page() {
           <ExistingAccountModal hint={hint} email={data.email.trim()} phone={cmDigits(data.phone)} password={data.password}
             onClose={() => { dismissed.current.add(hint.key); setHintOpen(false); }}
             onLogged={() => navigate({ to: "/dashboard", replace: true })} />
+        )}
+        {clientLink && (
+          <LinkClientModal email={clientLink.email} name={clientLink.name} typedPassword={data.password}
+            onOtherEmail={() => { dismissed.current.add(clientLink.key); setClientLink(null); set("email", ""); setEditEmail(false); window.setTimeout(() => (document.querySelector('input[type="email"]') as HTMLInputElement | null)?.focus(), 50); }}
+            onClose={() => { dismissed.current.add(clientLink.key); setClientLink(null); }}
+            onLinked={(pw) => {
+              set("email", clientLink.email); set("password", pw);
+              setLinked(true); setExisting(true); setOtpSent(true); setEditEmail(false); setClientLink(null);
+              toast.success("C'est noté : votre compte client servira aussi d'espace vendeur. Continuez votre inscription.");
+            }} />
         )}
         {locInfoOpen && (
           <LocationInfoModal onCancel={() => setLocInfoOpen(false)} onConfirm={() => { setLocInfoOpen(false); set("shareLocation", true); }} />
@@ -631,6 +654,69 @@ function ExistingAccountModal({ hint, email, phone, password, onClose, onLogged 
           <a href="/connexion" className="font-semibold text-primary hover:underline">Mot de passe oublié ?</a>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground">Ce n'est pas moi</button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * L'adresse a déjà un compte client : la même adresse peut servir à l'espace vendeur.
+ * Même mot de passe, ou un nouveau (il remplace celui des deux espaces : c'est un seul compte Amachia).
+ * L'adresse étant déjà confirmée, aucun code n'est envoyé.
+ */
+function LinkClientModal({ email, name, typedPassword, onOtherEmail, onClose, onLinked }: { email: string; name: string | null; typedPassword: string; onOtherEmail: () => void; onClose: () => void; onLinked: (password: string) => void }) {
+  const [step, setStep] = useState<"ask" | "password">("ask");
+  const [mode, setMode] = useState<"same" | "new">("same");
+  const [current, setCurrent] = useState(typedPassword);
+  const [next, setNext] = useState("");
+  const [busy, setBusy] = useState(false);
+  const choose = (m: "same" | "new") => { setMode(m); if (m === "new") { setCurrent(""); setNext(typedPassword); } else { setCurrent(typedPassword); setNext(""); } };
+  async function confirm() {
+    if (!current) return toast.error("Entrez le mot de passe de votre compte client.");
+    if (mode === "new" && next.length < 8) return toast.error("Le nouveau mot de passe doit contenir au moins 8 caractères.");
+    setBusy(true);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email, password: current });
+      if (error) return toast.error(/invalid login credentials/i.test(error.message) ? "Mot de passe du compte client incorrect." : "Connexion impossible pour le moment. Réessayez.");
+      if (mode === "new") {
+        const { error: upErr } = await supabase.auth.updateUser({ password: next });
+        if (upErr) { await supabase.auth.signOut({ scope: "local" }); return toast.error(/weak|pwned/i.test(upErr.message) ? "Ce mot de passe est trop courant. Choisissez-en un plus original." : /different from the old/i.test(upErr.message) ? "Le nouveau mot de passe doit être différent de l'ancien." : "Le mot de passe n'a pas pu être changé. Réessayez."); }
+      }
+      // la connexion définitive se fait à la fin de l'inscription
+      await supabase.auth.signOut({ scope: "local" });
+      onLinked(mode === "new" ? next : current);
+    } finally { setBusy(false); }
+  }
+  return (
+    <div className="fixed inset-0 z-[200] flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-4" onClick={onClose}>
+      <div className="app-select-sheet w-full max-w-md rounded-t-3xl border border-border bg-card p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+        <span className="grid h-14 w-14 place-items-center rounded-2xl bg-primary/15 text-primary"><Mail size={26} /></span>
+        <h3 className="mt-4 text-xl font-extrabold">Vous avez déjà un compte client</h3>
+        <p className="mt-2 text-sm text-muted-foreground">{name ? <>Bonjour {name}, l'adresse </> : <>L'adresse </>}<b className="break-all text-foreground">{email}</b> est déjà utilisée pour un compte client sur amachia.com.</p>
+        {step === "ask" ? (
+          <>
+            <p className="mt-2 text-sm text-muted-foreground">Vous pouvez utiliser la même adresse pour votre espace vendeur, ou en choisir une autre.</p>
+            <button onClick={() => setStep("password")} className="cta-sweep mt-5 h-12 w-full rounded-full bg-primary font-bold text-black">Continuer avec cette adresse e-mail</button>
+            <button onClick={onOtherEmail} className="mt-2 h-12 w-full rounded-full bg-secondary font-semibold">Utiliser une autre adresse e-mail</button>
+          </>
+        ) : (
+          <div className="mt-4 space-y-3">
+            {([["same", "Garder le même mot de passe", "Celui de votre compte client."], ["new", "Choisir un nouveau mot de passe", "Il remplacera aussi celui de votre compte client (un seul compte Amachia)."]] as const).map(([m, t, d]) => (
+              <label key={m} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm ${mode === m ? "border-primary bg-primary/10" : "border-border"}`}>
+                <input type="radio" name="pw-mode" checked={mode === m} onChange={() => choose(m)} className="mt-1 accent-primary" />
+                <span><b>{t}</b><span className="block text-xs text-muted-foreground">{d}</span></span>
+              </label>
+            ))}
+            <PasswordInput value={current} onChange={(e) => setCurrent(e.target.value)} placeholder={mode === "same" ? "Mot de passe de votre compte client" : "Mot de passe actuel (compte client)"} className={inputCls} />
+            {mode === "new" && <PasswordInput value={next} onChange={(e) => setNext(e.target.value)} placeholder="Nouveau mot de passe (8 caractères minimum)" className={inputCls} />}
+            <p className="text-xs text-muted-foreground">Votre adresse est déjà confirmée : aucun code de vérification ne vous sera envoyé.</p>
+            <button onClick={() => void confirm()} disabled={busy} className="cta-sweep flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary font-bold text-black disabled:opacity-60">{busy ? <Loader2 size={16} className="animate-spin" /> : null}Valider</button>
+            <div className="flex items-center justify-between text-xs">
+              <a href="/connexion" className="font-semibold text-primary hover:underline">Mot de passe oublié ?</a>
+              <button onClick={onOtherEmail} className="text-muted-foreground hover:text-foreground">Utiliser une autre adresse e-mail</button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

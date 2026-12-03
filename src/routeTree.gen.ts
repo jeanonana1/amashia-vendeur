@@ -40,6 +40,7 @@ import { Route as DashboardReapprovisionnementRouteImport } from './routes/dashb
 import { Route as DashboardRetoursRouteImport } from './routes/dashboard.retours'
 import { Route as DashboardSignalementsRouteImport } from './routes/dashboard.signalements'
 import { Route as DashboardSponsoringRouteImport } from './routes/dashboard.sponsoring'
+import { Route as DashboardVentesPerduesRouteImport } from './routes/dashboard.ventes-perdues'
 import { Route as InscriptionBoutiqueRouteImport } from './routes/inscription_.boutique'
 import { Route as InscriptionEtapesRouteImport } from './routes/inscription_.etapes'
 import { Route as DashboardProduitsIndexRouteImport } from './routes/dashboard.produits.index'
@@ -201,6 +202,11 @@ const DashboardSponsoringRoute = DashboardSponsoringRouteImport.update({
   path: '/sponsoring',
   getParentRoute: () => DashboardRoute,
 } as any)
+const DashboardVentesPerduesRoute = DashboardVentesPerduesRouteImport.update({
+  id: '/ventes-perdues',
+  path: '/ventes-perdues',
+  getParentRoute: () => DashboardRoute,
+} as any)
 const InscriptionBoutiqueRoute = InscriptionBoutiqueRouteImport.update({
   id: '/inscription_/boutique',
   path: '/inscription/boutique',
@@ -254,6 +260,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/retours': typeof DashboardRetoursRoute
   '/dashboard/signalements': typeof DashboardSignalementsRoute
   '/dashboard/sponsoring': typeof DashboardSponsoringRoute
+  '/dashboard/ventes-perdues': typeof DashboardVentesPerduesRoute
   '/inscription/boutique': typeof InscriptionBoutiqueRoute
   '/inscription/etapes': typeof InscriptionEtapesRoute
   '/dashboard/': typeof DashboardIndexRoute
@@ -290,6 +297,7 @@ export interface FileRoutesByTo {
   '/dashboard/retours': typeof DashboardRetoursRoute
   '/dashboard/signalements': typeof DashboardSignalementsRoute
   '/dashboard/sponsoring': typeof DashboardSponsoringRoute
+  '/dashboard/ventes-perdues': typeof DashboardVentesPerduesRoute
   '/inscription/boutique': typeof InscriptionBoutiqueRoute
   '/inscription/etapes': typeof InscriptionEtapesRoute
   '/dashboard': typeof DashboardIndexRoute
@@ -328,6 +336,7 @@ export interface FileRoutesById {
   '/dashboard/retours': typeof DashboardRetoursRoute
   '/dashboard/signalements': typeof DashboardSignalementsRoute
   '/dashboard/sponsoring': typeof DashboardSponsoringRoute
+  '/dashboard/ventes-perdues': typeof DashboardVentesPerduesRoute
   '/inscription_/boutique': typeof InscriptionBoutiqueRoute
   '/inscription_/etapes': typeof InscriptionEtapesRoute
   '/dashboard/': typeof DashboardIndexRoute
@@ -367,6 +376,7 @@ export interface FileRouteTypes {
     | '/dashboard/retours'
     | '/dashboard/signalements'
     | '/dashboard/sponsoring'
+    | '/dashboard/ventes-perdues'
     | '/inscription/boutique'
     | '/inscription/etapes'
     | '/dashboard/'
@@ -403,6 +413,7 @@ export interface FileRouteTypes {
     | '/dashboard/retours'
     | '/dashboard/signalements'
     | '/dashboard/sponsoring'
+    | '/dashboard/ventes-perdues'
     | '/inscription/boutique'
     | '/inscription/etapes'
     | '/dashboard'
@@ -440,6 +451,7 @@ export interface FileRouteTypes {
     | '/dashboard/retours'
     | '/dashboard/signalements'
     | '/dashboard/sponsoring'
+    | '/dashboard/ventes-perdues'
     | '/inscription_/boutique'
     | '/inscription_/etapes'
     | '/dashboard/'
@@ -683,6 +695,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardSponsoringRouteImport
       parentRoute: typeof DashboardRoute
     }
+    '/dashboard/ventes-perdues': {
+      id: '/dashboard/ventes-perdues'
+      path: '/ventes-perdues'
+      fullPath: '/dashboard/ventes-perdues'
+      preLoaderRoute: typeof DashboardVentesPerduesRouteImport
+      parentRoute: typeof DashboardRoute
+    }
     '/inscription_/boutique': {
       id: '/inscription_/boutique'
       path: '/inscription/boutique'
@@ -733,6 +752,7 @@ interface DashboardRouteChildren {
   DashboardRetoursRoute: typeof DashboardRetoursRoute
   DashboardSignalementsRoute: typeof DashboardSignalementsRoute
   DashboardSponsoringRoute: typeof DashboardSponsoringRoute
+  DashboardVentesPerduesRoute: typeof DashboardVentesPerduesRoute
   DashboardIndexRoute: typeof DashboardIndexRoute
   DashboardProduitsAjouterRoute: typeof DashboardProduitsAjouterRoute
   DashboardProduitsIndexRoute: typeof DashboardProduitsIndexRoute
@@ -757,6 +777,7 @@ const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardRetoursRoute: DashboardRetoursRoute,
   DashboardSignalementsRoute: DashboardSignalementsRoute,
   DashboardSponsoringRoute: DashboardSponsoringRoute,
+  DashboardVentesPerduesRoute: DashboardVentesPerduesRoute,
   DashboardIndexRoute: DashboardIndexRoute,
   DashboardProduitsAjouterRoute: DashboardProduitsAjouterRoute,
   DashboardProduitsIndexRoute: DashboardProduitsIndexRoute,

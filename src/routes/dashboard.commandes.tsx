@@ -192,7 +192,8 @@ function CommandesPage() {
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-3 md:border-0 md:pt-0 md:justify-end" onClick={(e) => e.stopPropagation()}>
                   <p className="font-bold text-primary">{money(order.amount)}</p>
-                  <OrderStatusTrack status={order.status} compact />
+                  {order.lost ? <span className="inline-flex rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-semibold text-red-500">Vente perdue</span> : <OrderStatusTrack status={order.status} compact />}
+                  {order.transferred && <span className="ml-1 inline-flex rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-500">Transférée</span>}
                 </div>
               </article>
             ))}

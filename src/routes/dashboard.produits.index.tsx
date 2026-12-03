@@ -280,6 +280,8 @@ function ProduitsPage() {
               className="w-full bg-background border border-border rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-primary"
             />
             <p className="text-[11px] text-muted-foreground mt-1.5">Stock actuel : {stockEdit.product.stock}</p>
+            <button onClick={() => setStockEdit({ ...stockEdit, value: "0" })} className="mt-2 w-full rounded-full border border-red-500/40 py-2 text-xs font-semibold text-red-500 hover:bg-red-500/10">En rupture (stock à 0)</button>
+            <p className="text-[11px] text-muted-foreground mt-1.5">Un stock à jour évite qu'un livreur se déplace pour rien et que vous perdiez la vente.</p>
             <div className="flex gap-2 mt-5">
               <button onClick={() => setStockEdit(null)} className="flex-1 py-2.5 rounded-full bg-secondary text-sm font-semibold">Annuler</button>
               <button onClick={saveStock} disabled={savingStock} className="flex-1 py-2.5 rounded-full bg-gradient-primary text-black text-sm font-semibold disabled:opacity-60">{savingStock ? "…" : "Enregistrer"}</button>

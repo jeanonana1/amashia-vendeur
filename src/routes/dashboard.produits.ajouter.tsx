@@ -222,6 +222,10 @@ function AddProductPage() {
   const [type, setType] = useState<ProductType>("simple");
   const [form, setForm] = useState({ name: "", category: "", price: "", compare_at_price: "", purchase_price: "", stock: "", description: "", sku: "", status: "active" });
   const [images, setImages] = useState<{ file?: File; preview: string; existing?: boolean }[]>([]);
+  // produit de référence (même produit vendu par d'autres vendeurs), état et garantie
+  const [refId, setRefId] = useState<string | null>(null);
+  const [condition, setCondition] = useState("neuf");
+  const [warranty, setWarranty] = useState("0");
   const [attrs, setAttrs] = useState<Attr[]>([]);
   const [specs, setSpecs] = useState<Spec[]>([]);
   const [newAttr, setNewAttr] = useState({ name: "", values: "" });
@@ -289,6 +293,7 @@ function AddProductPage() {
           });
           setImages(((p.images as string[]) || []).map((u: string) => ({ preview: u, existing: true })));
           setAttrs(((p as any).attributes as Attr[]) || []);
+          setRefId((p as any).ref_id ?? null); setCondition((p as any).condition || "neuf"); setWarranty(String((p as any).warranty_months ?? 0));
           setSpecs(((p as any).specifications as Spec[]) || []);
           setBundleItems(((p as any).bundle_items as BundleItem[]) || []);
           setVirtualFiles(((p as any).virtual_files as VFile[]) || []);
@@ -636,6 +641,7 @@ function AddProductPage() {
         status: asDraft ? "draft" : "active", images: urls,
         product_type: type, attributes: attrs, specifications: specs.filter((s) => s.name && s.value),
         bundle_items: bundleItems, virtual_files: virtualFiles, variant_images: variantImages,
+        ref_id: refId, condition, warranty_months: Math.max(0, parseInt(warranty || "0", 10) || 0),
       };
 
       // Le brouillon enregistré automatiquement pendant la saisie devient le
@@ -746,6 +752,14 @@ function AddProductPage() {
               </div>
               <p className="text-xs text-muted-foreground -mt-2">L'agent SEO génère titre, description à puces, mots-clés, meta et score de conversion.</p>
               <div><label className="block text-sm mb-2">Nom du produit *</label><input value={form.name} onChange={(e) => set("name", e.target.value)} className={inp} /></div>
+              <RefMatch title={form.name} value={refId} onChange={setRefId} />
+              <div className="grid grid-cols-2 gap-3">
+                <div><label className="block text-sm mb-2">État</label>
+                  <select value={condition} onChange={(e) => setCondition(e.target.value)} className={inp}>
+                    <option value="neuf">Neuf</option><option value="reconditionne">Reconditionné</option><option value="occasion">Occasion</option>
+                  </select></div>
+                <div><label className="block text-sm mb-2">Garantie (mois)</label><input inputMode="numeric" value={warranty} onChange={(e) => setWarranty(e.target.value.replace(/\D/g, "").slice(0, 3))} className={inp} /></div>
+              </div>
               <div>
                 <label className="block text-sm mb-2">Description</label>
                 <RichTextEditor value={form.description} onChange={(v) => set("description", v)} placeholder="Décrivez votre produit... utilisez la barre pour formater, ajouter des listes, titres, etc." />
@@ -1296,4 +1310,46 @@ function BottomBar({ children }: { children: React.ReactNode }) {
   const [el, setEl] = useState<HTMLElement | null>(null);
   useEffect(() => setEl(document.body), []);
   return el ? createPortal(children, el) : null;
+}
+
+/** « Ce produit ressemble à X. Est-ce le même ? » : rattache la fiche au même produit de référence que d'autres vendeurs. */
+function RefMatch({ title, value, onChange }: { title: string; value: string | null; onChange: (v: string | null) => void }) {
+  type Sug = { ref_id: string; title: string; brand: string | null; score: number; image: string | null; variants: string[] };
+  const [sugs, setSugs] = useState<Sug[]>([]);
+  const [dismissed, setDismissed] = useState(false);
+  useEffect(() => {
+    const t = title.trim();
+    if (t.length < 6) { setSugs([]); return; }
+    const h = setTimeout(async () => {
+      const { data } = await (supabase as any).rpc("seller_ref_suggestions", { _title: t, _category: null });
+      setSugs((data as Sug[]) ?? []);
+    }, 700);
+    return () => clearTimeout(h);
+  }, [title]);
+  const chosen = sugs.find((s) => s.ref_id === value);
+  if (value && chosen) return (
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm">
+      <span>Rattaché au produit de référence : <b>{chosen.title}</b>. Choisissez bien votre variante (couleur, taille) dans les attributs.</span>
+      <button type="button" onClick={() => onChange(null)} className="shrink-0 text-xs font-semibold underline">Annuler</button>
+    </div>
+  );
+  if (value) return <p className="text-xs text-emerald-600">Fiche rattachée à un produit de référence.</p>;
+  if (dismissed || !sugs.length) return null;
+  const s = sugs[0];
+  return (
+    <div className="rounded-xl border border-primary/40 bg-primary/5 p-3 text-sm">
+      <div className="flex gap-3">
+        {s.image && <img src={s.image} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />}
+        <div className="min-w-0">
+          <p>Ce produit ressemble à <b>{s.title}</b>{s.brand ? ` (${s.brand})` : ""}. Est-ce exactement le même ?</p>
+          {s.variants.length > 0 && <p className="mt-0.5 text-xs text-muted-foreground">Variantes existantes : {s.variants.slice(0, 6).join(", ")}</p>}
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button type="button" onClick={() => onChange(s.ref_id)} className="rounded-full bg-primary px-3 py-1.5 text-xs font-bold text-black">Oui, c'est le même produit</button>
+        <button type="button" onClick={() => setDismissed(true)} className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold">Non, c'est un autre produit</button>
+      </div>
+      <p className="mt-2 text-[11px] text-muted-foreground">Si un autre vendeur n'a plus ce produit, Amachia pourra vous transférer ses commandes.</p>
+    </div>
+  );
 }

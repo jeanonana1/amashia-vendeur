@@ -61,7 +61,10 @@ export function useSellerStats(days: number, refreshMs = 60_000) {
     setLoading(true);
     void load();
     const t = window.setInterval(() => void load(), refreshMs);
-    return () => window.clearInterval(t);
+    // solde rechargé sans attendre quand une vente est transférée (perdue ou reçue)
+    const now = () => void load();
+    window.addEventListener("amachia:balance-refresh", now);
+    return () => { window.clearInterval(t); window.removeEventListener("amachia:balance-refresh", now); };
   }, [load, refreshMs]);
 
   return { stats, loading, error, reload: load };

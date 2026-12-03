@@ -1,4 +1,5 @@
 import { ReviewPrompt } from "@/components/seller/dashboard/ReviewPrompt";
+import { ReassignAlerts } from "@/components/seller/dashboard/ReassignAlerts";
 import { LANG_KEY, preferredLang, setSellerLang } from "@/lib/sellerLang";
 import { LangToggle } from "@/components/seller/LangToggle";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
@@ -25,6 +26,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
     { icon: ShoppingCart, label: "Commandes", to: "/dashboard/commandes" },
     { icon: Truck, label: "Livraison", to: "/dashboard/livraison" },
     { icon: RotateCcw, label: "Retours", to: "/dashboard/retours" },
+    { icon: AlertTriangle, label: "Ventes perdues", to: "/dashboard/ventes-perdues" },
     { icon: Users, label: "Clients", to: "/dashboard/clients" },
     { icon: MessageSquare, label: "Avis", to: "/dashboard/avis" },
   ] },
@@ -266,6 +268,7 @@ export function DashboardLayout({ title, subtitle, actions, children }: { title:
           {children}
           {uid && <ReviewPrompt uid={uid} />}
           {uid && <NewOrderAlarm uid={uid} />}
+          {uid && <ReassignAlerts uid={uid} />}
           {uid && <AppPushRegister uid={uid} />}
         </div>
       </main>

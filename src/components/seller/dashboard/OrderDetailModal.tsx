@@ -7,6 +7,7 @@ import { Check, Printer } from "lucide-react";
 import { IconFermer as X, IconLocalisation as MapPin, IconCarteBancaire as CreditCard, IconHorloge as Clock, IconCompte as User, IconColis as Package, IconCadenas as Lock } from "@/components/icons/AmachiaIcons";
 import { supabase } from "@/integrations/supabase/client";
 import { dateTime, money } from "@/lib/sellerStats";
+import { askConfirm } from "@/lib/dialog";
 
 /** Ligne de commande telle que le vendeur la voit (vue seller_orders, sans téléphone du client). */
 export interface SellerOrderLine {
@@ -28,9 +29,12 @@ export interface SellerOrderLine {
   status: string;
   created_at: string;
   sku?: string | null;
+  transferred?: boolean;
+  lost?: boolean;
+  stock_confirmed_at?: string | null;
 }
 
-export const ORDER_FIELDS = "id,order_id,order_number,customer_name,delivery_area,product_title,product_image,color,options,quantity,unit_price,amount,discount,coupon_code,payment_method,status,created_at,sku";
+export const ORDER_FIELDS = "id,order_id,order_number,customer_name,delivery_area,product_title,product_image,color,options,quantity,unit_price,amount,discount,coupon_code,payment_method,status,created_at,sku,transferred,lost,stock_confirmed_at";
 
 export const ORDER_STATUS: Record<string, { label: string; cls: string }> = {
   pending: { label: "Commande reçue", cls: "bg-amber-500/15 text-amber-400" },
@@ -131,7 +135,10 @@ export function OrderDetailModal({ line, onClose, onChanged }: { line: SellerOrd
                   <p className="line-clamp-2 text-sm font-semibold">{l.product_title}</p>
                   {(l.color || l.options) && <p className="text-xs text-primary">{[l.color ? `Couleur : ${colorName(l.color)}` : "", l.options ?? ""].filter(Boolean).join(" · ")}</p>}
                   <p className="mt-0.5 text-xs text-muted-foreground">{l.quantity} × {money(Number(l.unit_price))}{Number(l.discount) > 0 && <> − coupon {l.coupon_code} {money(Number(l.discount))}</>} = <b className="text-foreground">{money(Number(l.amount))}</b></p>
-                  <div className="mt-2"><OrderStatusTrack status={l.status} /></div>
+                  {l.transferred && <span className="mt-1 inline-flex rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-sky-500">Commande transférée</span>}
+                  {l.lost ? <span className="mt-2 inline-flex rounded-full bg-red-500/15 px-2.5 py-1 text-xs font-semibold text-red-500">Vente perdue : transférée à un autre vendeur</span>
+                    : <div className="mt-2"><OrderStatusTrack status={l.status} /></div>}
+                  {!l.lost && (l.status === "pending" || l.status === "preparing") && <StockActions line={l} />}
                   {l.sku && <SkuBlock sku={l.sku} className="mt-2 hidden sm:flex" />}
                 </div>
               </div>
@@ -164,6 +171,36 @@ function SkuBlock({ sku, className }: { sku: string; className: string }) {
     <div className={`${className} flex-col items-stretch gap-2 rounded-xl bg-white p-3 sm:flex-row sm:items-center`}>
       <Barcode code={sku} className="h-20 w-full shrink-0 sm:h-16 sm:w-52" />
       <p className="text-xs leading-snug text-neutral-700">Le livreur scanne ce code-barres avant d'emporter le produit. Collez l'étiquette sur l'emballage.</p>
+    </div>
+  );
+}
+
+/** Confirmation du stock (ou rupture signalée : Amachia cherche aussitôt le produit chez un autre vendeur). */
+function StockActions({ line }: { line: SellerOrderLine }) {
+  const [done, setDone] = useState<null | "ok" | "out">(line.stock_confirmed_at ? "ok" : null);
+  const [busy, setBusy] = useState(false);
+  async function confirmStock() {
+    setBusy(true);
+    const { error } = await (supabase as any).rpc("seller_confirm_stock", { _item: line.id });
+    setBusy(false);
+    if (error) return toast.error(error.message);
+    setDone("ok"); toast.success("Stock confirmé.");
+  }
+  async function out() {
+    const ok = await askConfirm({ title: "Vous n'avez plus ce produit ?", message: "Amachia va chercher le même produit chez un autre vendeur. Cette vente vous sera retirée et votre stock passera à zéro.", confirmLabel: "Oui, je ne l'ai plus", danger: true });
+    if (!ok) return;
+    setBusy(true);
+    const { error } = await (supabase as any).rpc("seller_report_unavailable", { _item: line.id, _reason: "Rupture de stock", _key: crypto.randomUUID() });
+    setBusy(false);
+    if (error) return toast.error(error.message);
+    setDone("out"); toast.info("Merci de l'avoir signalé : un autre vendeur est sollicité.");
+  }
+  if (done === "out") return <p className="mt-2 text-xs text-muted-foreground">Rupture signalée : recherche d'un autre vendeur en cours.</p>;
+  return (
+    <div className="mt-2 flex flex-wrap gap-2">
+      {done === "ok" ? <span className="inline-flex items-center rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-500">Stock confirmé</span>
+        : <button disabled={busy} onClick={() => void confirmStock()} className="rounded-full bg-primary px-3 py-1.5 text-xs font-bold text-black disabled:opacity-60">Confirmer le stock</button>}
+      <button disabled={busy} onClick={() => void out()} className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold hover:bg-secondary disabled:opacity-60">Je n'ai plus ce produit</button>
     </div>
   );
 }

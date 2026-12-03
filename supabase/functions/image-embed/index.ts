@@ -52,15 +52,20 @@ function normalize(v: number[]): number[] {
   return v.map((x) => x / n);
 }
 
+type Part = { text: string } | { inline_data: { mime_type: string; data: string } };
 /** Appel Gemini (une image) ; jamais de clé dans les messages d'erreur. */
 async function embed(key: string, img: { data: string; mime: string }): Promise<number[]> {
+  return embedParts(key, [{ inline_data: { mime_type: img.mime, data: img.data } }]);
+}
+/** Empreinte d'un contenu multimodal (texte + photos) : une seule empreinte pour l'ensemble. */
+async function embedParts(key: string, parts: Part[]): Promise<number[]> {
   const m = model();
   const res = await fetch(`${API}/${m}:embedContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": key },
     body: JSON.stringify({
       model: `models/${m}`,
-      content: { parts: [{ inline_data: { mime_type: img.mime, data: img.data } }] },
+      content: { parts },
       output_dimensionality: DIMS,
     }),
     signal: AbortSignal.timeout(30_000),
@@ -140,6 +145,73 @@ async function match(req: Request, key: string | undefined, body: { image_url?: 
   }
 }
 
+
+/* ---------------- Essai comparatif (temporaire, protégé par un jeton enregistré en base) ---------------- */
+const cos = (a: number[], b: number[]) => Math.round(a.reduce((s, x, i) => s + x * b[i], 0) * 1000) / 1000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function identify(key: string, title: string, imgs: { data: string; mime: string }[]) {
+  const models = [Deno.env.get("GEMINI_VISION_MODEL"), "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-flash-latest"].filter(Boolean) as string[];
+  let last: Record<string, unknown> = {};
+  for (const vm of models) {
+    const r = await identifyWith(key, vm, title, imgs);
+    if (!("error" in r)) return { ...r, _modele: vm };
+    last = r;
+    if (!/ 503 | 429 | 404 /.test(` ${String(r.error)} `)) break;
+  }
+  return last;
+}
+async function identifyWith(key: string, vm: string, title: string, imgs: { data: string; mime: string }[]): Promise<Record<string, unknown>> {
+  const res = await fetch(`${API}/${vm}:generateContent`, {
+    method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+    body: JSON.stringify({
+      contents: [{ role: "user", parts: [
+        { text: `Identifie précisément ce produit vendu sur une marketplace. Titre donné par le vendeur : « ${title} ». Réponds en JSON : {"marque":"","modele":"" (modèle exact, ex. "iPhone 17 Pro"),"type":"" (ex. smartphone),"capacite":"","couleur":"","reference":"" (référence fabricant si visible),"confiance":0-1}. Utilise "" si inconnu.` },
+        ...imgs.map((i) => ({ inline_data: { mime_type: i.mime, data: i.data } })),
+      ] }],
+      generationConfig: { responseMimeType: "application/json", temperature: 0 },
+    }),
+  });
+  if (!res.ok) { let m = ""; try { m = String((await res.json())?.error?.message ?? "").slice(0, 160); } catch { /* ignore */ } return { error: `Gemini ${res.status} ${m}` }; }
+  const out = await res.json();
+  try { return JSON.parse(out?.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}"); } catch { return { error: "réponse illisible" }; }
+}
+async function probe(key: string, body: { token?: string; products?: { id: string; title: string; brand: string | null; cat: string; images: string[] }[] }) {
+  const { data: st } = await admin.from("image_ai_state").select("probe_token").eq("id", 1).maybeSingle();
+  if (!st?.probe_token || body.token !== st.probe_token) return json({ error: "refusé" }, 403);
+  const rows: Record<string, unknown>[] = [];
+  const vec: Record<string, Record<string, number[]>> = {};
+  const idOnly = (body as { identifyOnly?: boolean }).identifyOnly;
+  for (const p of body.products ?? []) {
+    const imgs = [];
+    for (const u of p.images.filter((u) => /^https?:/.test(u)).slice(0, 2)) imgs.push(await loadImage(u));
+    const text = `${p.title}${p.brand ? ` | marque : ${p.brand}` : ""} | catégorie : ${p.cat}`;
+    const i1 = imgs[0], i2 = imgs[1] ?? imgs[0];
+    if (idOnly) { rows.push({ id: p.id, title: p.title, identite: await identify(key, p.title, imgs) }); continue; }
+    const v: Record<string, number[]> = {};
+    v.text = await embedParts(key, [{ text }]);
+    v.img1 = await embedParts(key, [{ inline_data: { mime_type: i1.mime, data: i1.data } }]);
+    v.img2 = await embedParts(key, [{ inline_data: { mime_type: i2.mime, data: i2.data } }]);
+    v.mix1 = await embedParts(key, [{ text }, { inline_data: { mime_type: i1.mime, data: i1.data } }]);
+    v.mix2 = await embedParts(key, [{ text }, { inline_data: { mime_type: i2.mime, data: i2.data } }]);
+    vec[p.id] = v;
+    const ident = await identify(key, p.title, imgs);
+    rows.push({ id: p.id, title: p.title, photos: imgs.length, identite: ident });
+    await sleep(1500);
+  }
+  await admin.rpc("image_ai_log", { _model: model(), _ok: (body.products?.length ?? 0) * 5, _errors: 0, _rate_limited: 0 });
+  const ids = Object.keys(vec);
+  const pairs = [];
+  for (let a = 0; a < ids.length; a++) {
+    const A = vec[ids[a]];
+    pairs.push({ a: ids[a], b: ids[a], same: true, img: cos(A.img1, A.img2), mix: cos(A.mix1, A.mix2) });
+    for (let b = a + 1; b < ids.length; b++) {
+      const B = vec[ids[b]];
+      pairs.push({ a: ids[a], b: ids[b], same: false, img: cos(A.img1, B.img2), mix: cos(A.mix1, B.mix2), text: cos(A.text, B.text) });
+    }
+  }
+  return json({ products: rows, pairs });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const key = Deno.env.get("GEMINI_API_KEY")?.trim() || undefined;
@@ -147,6 +219,14 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { /* corps vide */ }
   try {
     if (body.mode === "match") return await match(req, key, body as { image_url?: string });
+    if (body.mode === "probe" && key) return await probe(key, body as never);
+    if (body.mode === "models" && key) {
+      const { data: st } = await admin.from("image_ai_state").select("probe_token").eq("id", 1).maybeSingle();
+      if (!st?.probe_token || body.token !== st.probe_token) return json({ error: "refusé" }, 403);
+      const r = await fetch(`${API}?pageSize=200`, { headers: { "x-goog-api-key": key } });
+      const d = await r.json();
+      return json((d.models ?? []).map((m: { name: string; supportedGenerationMethods?: string[] }) => `${m.name} ${(m.supportedGenerationMethods ?? []).join(",")}`));
+    }
     return json(await sweep(key));
   } catch (e) {
     console.error("[image-embed]", (e as Error).message);

@@ -4,12 +4,12 @@ import { toast } from "sonner";
 import { Loader2, PackageCheck, PackageX, TrendingDown } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { playSound } from "@/lib/sound";
+import { dateTime } from "@/lib/sellerStats";
 
 type Request = { id: string; title: string; qty: number; color: string; size: string | null; client_price: number; your_price: number; expires_at: string; image: string | null; order_number: string };
-type Lost = { id: string; order_number: string; title: string; qty: number; amount: number; reason: string; at: string; penalty: number };
+type Lost = { id: string; order_number: string; title: string; qty: number; amount: number; reason: string; at: string; status: "confirmed" | "failed"; resolved_at: string | null; penalty: number };
 
 const fcfa = (n: number) => `${Math.round(n).toLocaleString("fr-FR")} FCFA`;
-const dateTime = (iso: string) => new Date(iso).toLocaleString("fr-FR", { day: "2-digit", month: "long", hour: "2-digit", minute: "2-digit" }).replace(" ", " à ").replace(/^(\d+ \S+) à /, "$1 à ");
 
 /**
  * Fenêtres en direct, sur toutes les pages de l'espace vendeur :
@@ -113,8 +113,10 @@ export function ReassignAlerts({ uid }: { uid: string }) {
         <span className="grid h-12 w-12 place-items-center rounded-2xl bg-red-500/15 text-red-500"><TrendingDown size={24} /></span>
         <h3 className="mt-4 text-xl font-extrabold">Vous avez perdu une vente</h3>
         <p className="mt-2 text-sm text-muted-foreground">
-          La commande n° <b className="text-foreground">{l.order_number}</b> ({l.qty} × {l.title}, {fcfa(l.amount)}) a été transférée à un autre vendeur.
-          Motif : <b className="text-foreground">{l.reason.toLowerCase()}</b> signalé par le livreur le {dateTime(l.at)}.
+          La commande n° <b className="text-foreground">{l.order_number}</b> ({l.qty} × {l.title}, {fcfa(l.amount)}) {l.status === "failed"
+            ? "n'a pas pu être honorée : l'article a été retiré de la commande du client."
+            : "a été transférée à un autre vendeur."}
+          {" "}Motif : <b className="text-foreground">{l.reason.toLowerCase()}</b>{l.at ? <>, signalé par le livreur le <b className="text-foreground">{dateTime(l.at)}</b></> : null}.
         </p>
         {l.penalty > 0 && <p className="mt-2 rounded-xl bg-red-500/10 p-2.5 text-sm text-red-500">Pénalité appliquée : {fcfa(l.penalty)} (déduite de votre solde).</p>}
         <p className="mt-3 text-xs text-muted-foreground">Conseil : mettez votre stock à jour pour éviter de perdre des ventes.</p>

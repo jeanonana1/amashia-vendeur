@@ -35,6 +35,31 @@ Deno.serve(async (req) => {
         { TTL: 600, urgency: "high" });
       return json({ sent: 1 });
     }
+    // Alerte « signal perdu » : un livreur a un colis en main et sa position ne parvient plus (créée par la base).
+    if (typeof body?.signal_event_id === "string") {
+      if (!/^[0-9a-f-]{36}$/.test(body.signal_event_id)) return json({ error: "identifiant invalide" }, 400);
+      const { data: ev } = await db.rpc("signal_event_push", { _id: body.signal_event_id });
+      if (!ev) return json({ skipped: true }); // déjà envoyée, ou alerte terminée
+      const e = ev as { courier: string; code: string; order_number: string | null; text: string; courier_id: string };
+      const { data: subs } = await db.rpc("push_section_recipients", { _section: "livreurs" });
+      const payload = JSON.stringify({
+        title: "🚨 Signal perdu — livreur avec un colis",
+        body: `${e.courier} (${e.code}) · ${e.order_number ?? ""} · ${e.text}`,
+        tag: `signal-${body.signal_event_id}`, url: "/admin/livreurs/suivi",
+      });
+      let sent = 0;
+      for (const s of (subs ?? []) as { endpoint: string; p256dh: string; auth: string }[]) {
+        try {
+          await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 3600, urgency: "high" });
+          sent++;
+        } catch (err) {
+          const code = (err as { statusCode?: number }).statusCode;
+          if (code === 404 || code === 410) await db.from("admin_push_subscriptions").delete().eq("endpoint", s.endpoint);
+          else await db.rpc("push_subscription_failed", { _endpoint: s.endpoint });
+        }
+      }
+      return json({ sent });
+    }
     const orderId = String(body?.order_id ?? "");
     if (!/^[0-9a-f-]{36}$/.test(orderId)) return json({ error: "order_id manquant" }, 400);
 

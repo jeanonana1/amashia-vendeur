@@ -355,7 +355,7 @@ function MyShop({ days }: { days: number }) {
           <div key={String(l)} className="rounded-2xl border border-border bg-card p-4"><p className="text-xs text-muted-foreground">{l}</p><p className="mt-1 text-xl font-extrabold">{v}</p></div>
         ))}
       </div>
-      <Card title="Position de vos prix" icon={Store} hint="Comparée aux autres boutiques du même rayon (au moins 3 boutiques)">
+      <Card title="Position de vos prix" icon={Store} hint="Comparée aux autres boutiques du même rayon">
         {data.products.length === 0 ? <Empty>Vous n'avez pas encore de produit en ligne.</Empty> : data.products.map((p: any, i: number) => (
           <div key={i} className="mb-2 flex items-center justify-between gap-2 text-sm"><span className="line-clamp-1">{p.title}</span><span className="shrink-0 text-xs text-muted-foreground">{money(p.price)} · {p.position ?? "pas assez de boutiques pour comparer"}</span></div>
         ))}

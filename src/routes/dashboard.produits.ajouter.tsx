@@ -121,11 +121,74 @@ const TITLE_SPECS: { re: RegExp; specs: string[] }[] = [
   { re: /(voiture|moto|pneu|batterie auto|pi[èe]ce)/i, specs: ["Marque", "Modèle compatible", "Année", "Référence", "Dimensions", "Garantie"] },
 ];
 
-function specsForProduct(title: string, category?: string): string[] {
+// Accessoires (coque, verre trempé, chargeur…) : reconnus AVANT l'appareil qu'ils accompagnent
+// (« verre trempé pour iPhone » n'est pas un téléphone, « protection écran » n'est pas une télévision).
+const ACCESSORY_SPECS: { re: RegExp; specs: string[] }[] = [
+  { re: /(coque|[ée]tui|housse|verre tremp[ée]|film protect|protection [ée]cran|protège[- ][ée]cran)/i, specs: ["Marque", "Compatibilité", "Matière", "Couleur", "Dimensions"] },
+  { re: /(chargeur|c[âa]ble|adaptateur|power ?bank|batterie externe|support t[ée]l[ée]phone)/i, specs: ["Marque", "Compatibilité", "Puissance", "Connectique", "Longueur", "Couleur"] },
+  { re: /(souris|clavier|tapis de souris|cl[ée] usb|disque dur|carte m[ée]moire)/i, specs: ["Marque", "Modèle", "Connectivité", "Compatibilité", "Autonomie", "Couleur", "Garantie"] },
+];
+
+function specsForProduct(title: string, category?: string, description = ""): string[] {
   const t = (title || "").toLowerCase();
-  const hit = TITLE_SPECS.find((x) => x.re.test(t));
+  const d = (description || "").replace(/<[^>]+>/g, " ").toLowerCase();
+  const hit = ACCESSORY_SPECS.find((x) => x.re.test(t)) ?? TITLE_SPECS.find((x) => x.re.test(t))
+    ?? ACCESSORY_SPECS.find((x) => x.re.test(d)) ?? TITLE_SPECS.find((x) => x.re.test(d));
   if (hit) return hit.specs;
   return (category && SPEC_PRESETS[category]) || SPEC_PRESETS.default!;
+}
+
+/** Valeurs trouvées TELLES QUELLES dans le titre ou la description (jamais inventées). */
+const COLOR_WORDS = ["noir", "noire", "blanc", "blanche", "rouge", "bleu", "bleue", "vert", "verte", "jaune", "rose", "gris", "grise", "argent", "or", "doré", "dorée", "violet", "violette", "orange", "marron", "beige", "turquoise", "bordeaux"];
+function extractSpecValues(title: string, description: string, names: string[], brands: string[]): Record<string, string> {
+  const text = `${title} ${(description || "").replace(/<[^>]+>/g, " ")}`.replace(/\s+/g, " ");
+  const low = text.toLowerCase();
+  const out: Record<string, string> = {};
+  const has = (n: string) => names.some((x) => x.toLowerCase() === n.toLowerCase());
+  const put = (n: string, v: string | undefined) => { const k = names.find((x) => x.toLowerCase() === n.toLowerCase()); if (k && v) out[k] = v.trim(); };
+  const brand = brands.find((b) => b.length > 1 && new RegExp(`(^|[^a-z0-9])${b.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`).test(low));
+  if (brand) put("Marque", brand);
+  // référence du modèle : mot qui mêle lettres et chiffres (M-WL-OFF65, A15, RTX4060…), sans unité (Go, mAh, W…)
+  const model = title.split(/[\s,;|()]+/).map((w) => w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, ""))
+    .find((w) => w.length >= 3 && /[a-z]/i.test(w) && /\d/.test(w) && !/^\d+(go|gb|to|tb|mah|w|mp|ml|l|kg|cm|mm|hz)$/i.test(w));
+  if (model && has("Modèle")) put("Modèle", model);
+  const ram = low.match(/(\d{1,2})\s?(go|gb)\s?(de\s)?ram/); if (ram) { put("Mémoire RAM", `${ram[1]} Go`); put("RAM", `${ram[1]} Go`); }
+  const storage = [...low.matchAll(/(\d{2,4})\s?(go|gb|to|tb)\b(?!\s?(de\s)?ram)/g)].map((m) => ({ n: Number(m[1]) * (/t/.test(m[2]) ? 1000 : 1), raw: `${m[1]} ${/t/.test(m[2]) ? "To" : "Go"}` })).sort((a, b) => b.n - a.n)[0];
+  if (storage) put("Stockage", storage.raw);
+  const screen = low.match(/(\d{1,2}(?:[.,]\d)?)\s?("|pouces?|inch)/); if (screen) { put("Écran", `${screen[1].replace(",", ".")} pouces`); put("Taille d'écran", `${screen[1].replace(",", ".")} pouces`); }
+  const batt = low.match(/(\d{3,5})\s?mah/); if (batt) put("Batterie", `${batt[1]} mAh`);
+  const cam = low.match(/(\d{1,3})\s?mp\b/); if (cam) put("Caméra", `${cam[1]} MP`);
+  const power = low.match(/(\d{1,5})\s?w\b/); if (power) put("Puissance", `${power[1]} W`);
+  const cap = low.match(/(\d+(?:[.,]\d+)?)\s?(litres?|l|ml|kg)\b/); if (cap) put("Capacité", `${cap[1].replace(",", ".")} ${cap[2].startsWith("lit") ? "L" : cap[2]}`);
+  const compat = text.match(/\bpour\s+((?:iphone|samsung|galaxy|tecno|infinix|itel|redmi|xiaomi|huawei|oppo|pixel|macbook|ipad)[^,;.|]{0,40})/i); if (compat) put("Compatibilité", compat[1]);
+  if (/sans fil|bluetooth|wireless/.test(low)) put("Connectivité", /bluetooth/.test(low) ? "Bluetooth (sans fil)" : "Sans fil");
+  const color = COLOR_WORDS.find((c) => new RegExp(`(^|[^a-zà-ÿ])${c}([^a-zà-ÿ]|$)`).test(low)); if (color) put("Couleur", color.charAt(0).toUpperCase() + color.slice(1));
+  return out;
+}
+
+/** Titres personnalisés proposés au vendeur (mêmes mots-clés que le produit, ordre et formulation différents). */
+function titleVariants(base: string, sub: string, condition: string): string[] {
+  const clean = base.replace(/\s+[-–|]\s+/g, " ").replace(/[,;|]/g, " ").replace(/\s+/g, " ").trim();
+  const words = clean.split(" ").filter(Boolean);
+  if (words.length < 2) return [];
+  const brand = words[0];
+  const models = words.filter((w, i) => i > 0 && /[a-z]/i.test(w) && /\d/.test(w));
+  const color = words.find((w) => COLOR_WORDS.includes(w.toLowerCase()));
+  const feats = words.filter((w, i) => i > 0 && !models.includes(w) && w !== color);
+  const f = feats.join(" ");
+  const lf = f.replace(/^(\p{Lu})(?=\p{Ll})/u, (ch) => ch.toLocaleLowerCase("fr-FR"));
+  const m = models.join(" ");
+  const cond = condition === "occasion" ? "Occasion" : condition === "reconditionne" ? "Reconditionné" : "Neuf";
+  const c = color ? ` ${color.toLowerCase()}` : "";
+  const cap = (x: string) => x.replace(/\s+/g, " ").trim().replace(/^(\p{Ll})/u, (ch) => ch.toLocaleUpperCase("fr-FR")).slice(0, 120);
+  const list = [
+    `${f} ${brand} ${m}${c} – ${cond}`,
+    `${brand} ${m} : ${lf}${c}${sub ? ` | ${sub}` : ""}`,
+    `${sub ? `${sub} – ` : ""}${brand} ${lf} ${m}${c}, ${cond.toLowerCase()}`,
+    `${cond} : ${f} ${brand}${m ? ` (${m})` : ""}${c}`,
+  ].map(cap);
+  const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return Array.from(new Set(list)).filter((x) => norm(x) !== norm(base));
 }
 
 
@@ -202,6 +265,9 @@ const fmtFCFA = (n: number | string) => {
 };
 /** Première lettre en majuscule (uniquement si c'est une lettre : « 8 Go » reste « 8 Go »). */
 const capFirst = (v: string) => v.replace(/^(\s*)(\p{Ll})/u, (_m, sp: string, c: string) => sp + c.toLocaleUpperCase("fr-FR"));
+const DESC_MIN = 150;
+/** texte réel de la description (sans balises ni espaces en trop) */
+const descText = (html: string) => (html || "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 const DRAFT_KEY = (id?: string) => `amashia-product-draft-${id || "new"}`;
 /** étape du formulaire mémorisée par brouillon (reprise au même endroit après rechargement) */
 const STEP_KEY = (id: string) => `amashia-product-step-${id}`;
@@ -229,11 +295,17 @@ function AddProductPage() {
   const [refId, setRefId] = useState<string | null>(null);
   const [condition, setCondition] = useState("neuf");
   const [warranty, setWarranty] = useState("0");
+  // ajout depuis Insights : le titre de l'autre vendeur n'est PAS repris tel quel (titres personnalisés proposés)
+  const fromInsights = !editId && !!prefillName;
   useEffect(() => {
     if (editId) return;
-    if (prefillName) setForm((f) => (f.name ? f : { ...f, name: prefillName }));
     if (prefillRef) setRefId(prefillRef);
-  }, [editId, prefillName, prefillRef]);
+  }, [editId, prefillRef]);
+  // originalité : titre / description trop proches de la fiche d'un autre vendeur
+  const [orig, setOrig] = useState<{ title_dup: { title: string } | null; desc_dup: { title: string } | null }>({ title_dup: null, desc_dup: null });
+  // couleurs : photos par couleur, ou seulement des pastilles de couleur
+  const [colorMode, setColorMode] = useState<"photos" | "colors" | null>(null);
+  const [colorAsk, setColorAsk] = useState(false);
   const [attrs, setAttrs] = useState<Attr[]>([]);
   const [specs, setSpecs] = useState<Spec[]>([]);
   const [newAttr, setNewAttr] = useState({ name: "", values: "" });
@@ -256,6 +328,7 @@ function AddProductPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [colorKey]);
   const [uploadingVI, setUploadingVI] = useState<string | null>(null);
+  useEffect(() => { if (colorValues.length > 0 && colorMode === null) setColorAsk(true); }, [colorValues.length, colorMode]);
 
 
 
@@ -306,12 +379,13 @@ function AddProductPage() {
           setBundleItems(((p as any).bundle_items as BundleItem[]) || []);
           setVirtualFiles(((p as any).virtual_files as VFile[]) || []);
           setVariantImages(((p as any).variant_images as VariantImageGroup[]) || []);
+          setColorMode((((p as any).variant_images as VariantImageGroup[]) || []).some((g) => g.images?.length) ? "photos" : ((p as any).attributes as Attr[] || []).some((a) => isColorAttr(a.name)) ? "colors" : null);
           isDraftRef.current = p.status === "draft";
           // reprise à l'étape où le vendeur s'était arrêté
           try { const st = Number(localStorage.getItem(STEP_KEY(editId))); if (st > 0) setStep(st); } catch { /* ignore */ }
         }
         stepReadyRef.current = true;
-      } else {
+      } else if (!prefillName) {
         // Nouveau produit : on reprend la saisie locale commencée avant le premier
         // enregistrement en ligne (titre encore trop court). Dès qu'un brouillon existe
         // en ligne, son identifiant est dans l'adresse et cette copie locale est effacée.
@@ -441,17 +515,18 @@ function AddProductPage() {
   const [parentAuto, setParentAuto] = useState(false);
   const [catNoMatch, setCatNoMatch] = useState(false);
   const catKey = SITE_CATEGORIES.join("|");
+  const detectTitle = form.name.trim() || (fromInsights ? (prefillName ?? "").trim() : "");
   const expected = useMemo(() => {
-    const title = form.name.trim();
+    const title = detectTitle;
     if (title.length < 3 || !SITE_CATEGORIES.length) return null;
     const g = detectSubcategory(title, SITE_CATEGORIES);
     const grp = g ? SITE_CATEGORY_GROUPS.find((x) => x.categories.includes(g.sub)) : undefined;
     return g && grp ? { group: grp.group, sub: g.sub } : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.name, catKey]);
+  }, [detectTitle, catKey]);
   const lastTitle = useRef<string | null>(null);
   useEffect(() => {
-    const title = form.name.trim();
+    const title = detectTitle;
     const t = window.setTimeout(() => {
       if (!SITE_CATEGORIES.length) return;
       const first = lastTitle.current === null;
@@ -469,7 +544,7 @@ function AddProductPage() {
     }, 350);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.name, catKey, expected?.sub]);
+  }, [detectTitle, catKey, expected?.sub]);
 
   // Choix du vendeur incompatible avec le titre : bloqué, avec la bonne catégorie / sous-catégorie à utiliser
   const catMismatch = (() => {
@@ -484,16 +559,50 @@ function AddProductPage() {
   };
 
   // Specs presets when category changes
+  const autoSpecsSig = useRef<string>("");
+  function buildSpecs(): Spec[] {
+    const names = specsForProduct(form.name, form.category, form.description);
+    const vals = extractSpecValues(form.name, form.description, names, BRANDS);
+    return names.map((name) => ({ name, value: vals[name] ?? "" }));
+  }
   function suggestSpecs(silent = false) {
-    const preset = specsForProduct(form.name, form.category);
+    const auto = buildSpecs();
     setSpecs((prev) => {
-      const existing = new Set(prev.filter((s) => s.name).map((s) => s.name));
-      const additions = preset.filter((n) => !existing.has(n)).map((name) => ({ name, value: "" }));
-      if (!additions.length) return prev;
-      return [...prev.filter((s) => s.name || s.value), ...additions];
+      const byName = new Map(prev.filter((s) => s.name).map((s) => [s.name.toLowerCase(), s]));
+      const merged = prev.filter((s) => s.name || s.value).map((s) => (!s.value && auto.find((a) => a.name.toLowerCase() === s.name.toLowerCase())?.value ? { ...s, value: auto.find((a) => a.name.toLowerCase() === s.name.toLowerCase())!.value } : s));
+      const additions = auto.filter((a) => !byName.has(a.name.toLowerCase()));
+      const next = [...merged, ...additions];
+      autoSpecsSig.current = JSON.stringify(next);
+      return next;
     });
     if (!silent) toast.success("Caractéristiques adaptées au produit");
   }
+  // Détection dynamique : tant que le vendeur n'a pas modifié les caractéristiques proposées, elles suivent le titre,
+  // la description et la catégorie (valeurs prises uniquement dans le texte saisi, jamais inventées).
+  useEffect(() => {
+    if (form.name.trim().length < 3) return;
+    const t = window.setTimeout(() => {
+      setSpecs((prev) => {
+        const untouched = prev.length === 0 || JSON.stringify(prev) === autoSpecsSig.current;
+        if (!untouched) return prev;
+        const next = buildSpecs();
+        autoSpecsSig.current = JSON.stringify(next);
+        return next;
+      });
+    }, 700);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.name, form.description, form.category]);
+
+  // Originalité (titre / description) vérifiée en direct contre les fiches des autres vendeurs
+  useEffect(() => {
+    const t = window.setTimeout(async () => {
+      if (form.name.trim().length < 8 && descText(form.description).length < 120) { setOrig({ title_dup: null, desc_dup: null }); return; }
+      const { data } = await (supabase as any).rpc("seller_check_originality", { _title: form.name, _description: form.description || null, _product: null });
+      if (data) setOrig(data);
+    }, 600);
+    return () => window.clearTimeout(t);
+  }, [form.name, form.description]);
 
 
   function addImages(files: FileList | null) {
@@ -619,6 +728,10 @@ function AddProductPage() {
     if (!form.category) { setStep(1); return toast.error("Choisissez la catégorie du produit (étape Infos)."); }
     if (catMismatch && expected) { setStep(1); return toast.error(`Catégorie incorrecte pour ce produit. Choisissez : ${expected.group} › ${expected.sub}`); }
     if (compareError) { setStep(4); return toast.error("Le prix normal ne peut pas être inférieur ou égal au prix de vente."); }
+    if (!asDraft && descText(form.description).length < DESC_MIN) { setStep(1); return toast.error(`La description doit contenir au moins ${DESC_MIN} caractères (${descText(form.description).length} pour l'instant).`); }
+    if (!asDraft && !images.length) { setStep(2); return toast.error("Ajoutez au moins une photo du produit."); }
+    if (!asDraft && orig.title_dup) { setStep(1); return toast.error("Ce titre est presque identique à celui d'un autre vendeur : personnalisez-le."); }
+    if (!asDraft && orig.desc_dup) { setStep(1); return toast.error("Cette description est presque identique à celle d'un autre vendeur : rédigez la vôtre."); }
     if (finalSavingRef.current) return; // double-clic sur « Publier »
     finalSavingRef.current = true;
     setSaving(true);
@@ -681,7 +794,8 @@ function AddProductPage() {
   }
 
   const canNext = () => {
-    if (step === 1) return !!form.name && !!form.category && !catMismatch;
+    if (step === 1) return !!form.name && !!form.category && !catMismatch && descText(form.description).length >= DESC_MIN && !orig.title_dup && !orig.desc_dup;
+    if (step === 2) return images.length > 0;
     if (step === 4) return !!form.price && !compareError;
     return true;
   };
@@ -759,7 +873,21 @@ function AddProductPage() {
                 </button>
               </div>
               <p className="text-xs text-muted-foreground -mt-2">L'agent SEO génère titre, description à puces, mots-clés, meta et score de conversion.</p>
-              <div><label className="block text-sm mb-2">Nom du produit *</label><input value={form.name} onChange={(e) => set("name", e.target.value)} className={inp} /></div>
+              {fromInsights && (
+                <div className="rounded-xl border border-primary/30 bg-primary/5 p-3">
+                  <p className="text-sm font-semibold">Choisissez un titre personnalisé</p>
+                  <p className="mb-2 text-xs text-muted-foreground">Pour éviter le plagiat, le titre d'un autre vendeur n'est pas repris. Voici des titres avec les mêmes mots-clés, formulés autrement : choisissez-en un puis adaptez-le, ou générez titre et description uniques avec l'IA.</p>
+                  <div className="flex flex-col gap-1.5">
+                    {titleVariants(prefillName ?? "", expected?.sub ?? form.category ?? "", condition).map((t) => (
+                      <button key={t} type="button" onClick={() => set("name", t)} className={`rounded-lg border px-3 py-2 text-left text-sm transition ${form.name === t ? "border-primary bg-primary/15 font-semibold" : "border-border hover:border-primary"}`}>{t}</button>
+                    ))}
+                  </div>
+                  <button type="button" onClick={() => setAiOpen(true)} className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-primary"><Sparkles size={13} />Titre et description uniques avec l'IA</button>
+                </div>
+              )}
+              <div><label className="block text-sm mb-2">Nom du produit *</label><input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder={fromInsights ? "Choisissez un titre ci-dessus ou écrivez le vôtre" : undefined} className={`${inp} ${orig.title_dup ? "border-destructive" : ""}`} />
+                {orig.title_dup && <p className="mt-1.5 text-xs font-semibold text-destructive">Titre presque identique à celui d'un autre vendeur (« {orig.title_dup.title.slice(0, 70)} »). Personnalisez-le : ordre des mots, caractéristiques, couleur, état…</p>}
+              </div>
               <RefMatch title={form.name} imageUrl={images.find((i) => i.existing && /^https:\/\//.test(i.preview))?.preview} value={refId} onChange={setRefId} />
               <div className="grid grid-cols-2 gap-3">
                 <div><label className="block text-sm mb-2">État</label>
@@ -769,8 +897,10 @@ function AddProductPage() {
                 <div><label className="block text-sm mb-2">Garantie (mois)</label><input inputMode="numeric" value={warranty} onChange={(e) => setWarranty(e.target.value.replace(/\D/g, "").slice(0, 3))} className={inp} /></div>
               </div>
               <div>
-                <label className="block text-sm mb-2">Description</label>
+                <label className="block text-sm mb-2">Description * <span className="text-xs font-normal text-muted-foreground">(au moins {DESC_MIN} caractères)</span></label>
                 <RichTextEditor value={form.description} onChange={(v) => set("description", v)} placeholder="Décrivez votre produit... utilisez la barre pour formater, ajouter des listes, titres, etc." />
+                <p className={`mt-1.5 text-xs font-semibold ${descText(form.description).length >= DESC_MIN ? "text-emerald-500" : "text-muted-foreground"}`}>{descText(form.description).length} / {DESC_MIN} caractères minimum{descText(form.description).length >= DESC_MIN ? " ✓" : ""}</p>
+                {orig.desc_dup && <p className="mt-1 text-xs font-semibold text-destructive">Description presque identique à celle d'un autre vendeur (« {orig.desc_dup.title.slice(0, 60)} »). Rédigez la vôtre avec vos mots.</p>}
               </div>
               <div className="grid md:grid-cols-2 gap-4">
                 <div><label className="block text-sm mb-2">Catégorie *</label>
@@ -1068,7 +1198,10 @@ function AddProductPage() {
               )}
 
               {/* Images par couleur : uniquement si l'attribut « Couleur » est renseigné */}
-              {colorValues.length > 0 && (
+              {colorValues.length > 0 && colorMode === "colors" && (
+                <p className="rounded-2xl border border-border bg-card p-4 text-xs text-muted-foreground">Couleurs affichées en pastilles, sans photo par couleur. <button type="button" onClick={() => setColorMode("photos")} className="font-bold text-primary">Ajouter des photos par couleur</button></p>
+              )}
+              {colorValues.length > 0 && colorMode !== "colors" && (
                 <div className="bg-card border border-border rounded-2xl p-6">
                   <h3 className="font-bold mb-1">Images par couleur</h3>
                   <p className="text-xs text-muted-foreground mb-4">
@@ -1285,6 +1418,19 @@ function AddProductPage() {
           )}
         </div>
       </div>
+      {colorAsk && (
+        <div className="fixed inset-0 z-[130] grid place-items-center bg-black/60 p-4" onClick={() => { setColorAsk(false); setColorMode("colors"); }}>
+          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-5" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-bold">Photos par couleur ?</h3>
+            <p className="mt-1 text-sm text-muted-foreground">Vous avez choisi des couleurs ({colorValues.join(", ")}). Voulez-vous ajouter des photos du produit dans chaque couleur, ou seulement proposer les couleurs ?</p>
+            <div className="mt-4 grid gap-2">
+              <button onClick={() => { setColorMode("photos"); setColorAsk(false); }} className="rounded-xl bg-primary px-4 py-3 text-sm font-bold text-black">Ajouter des photos pour chaque couleur</button>
+              <button onClick={() => { setColorMode("colors"); setColorAsk(false); }} className="rounded-xl border border-border px-4 py-3 text-sm font-semibold">Seulement sélectionner les couleurs</button>
+            </div>
+            <p className="mt-3 text-[11px] text-muted-foreground">Avec des photos, le client voit le produit dans la couleur choisie. Sans photo, chaque couleur s'affiche en pastille ronde.</p>
+          </div>
+        </div>
+      )}
       {aiOpen && (
         <AiSeoModal
           initialName={form.name}

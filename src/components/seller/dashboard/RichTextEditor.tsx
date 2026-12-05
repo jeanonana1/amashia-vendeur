@@ -181,21 +181,6 @@ export function RichTextEditor({ value, onChange, placeholder }: Props) {
             { value: "pre", label: "Préformaté" },
           ]}
         />
-        <Dropdown
-          label="Taille"
-          current={size}
-          onPick={(v) => { setSizeValue(v); setSize(v); }}
-          width="w-40"
-          items={[
-            { value: "1", label: "Très petit" },
-            { value: "2", label: "Petit" },
-            { value: "3", label: "Normal" },
-            { value: "4", label: "Moyen" },
-            { value: "5", label: "Grand" },
-            { value: "6", label: "Très grand" },
-            { value: "7", label: "Énorme" },
-          ]}
-        />
 
         <Sep />
         <Btn onClick={() => exec("bold")} title="Gras" activeKey="bold"><Bold size={15} /></Btn>

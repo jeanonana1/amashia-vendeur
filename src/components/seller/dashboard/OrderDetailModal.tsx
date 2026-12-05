@@ -147,6 +147,7 @@ export function OrderDetailModal({ line, onClose, onChanged }: { line: SellerOrd
               </div>
             );
           })}
+          <ShipStepsBlock orderId={line.order_id} />
         </div>
 
         <div className="border-t border-border p-5">
@@ -201,6 +202,34 @@ function StockActions({ line }: { line: SellerOrderLine }) {
       {done === "ok" ? <span className="inline-flex items-center rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-500">Stock confirmé</span>
         : <button disabled={busy} onClick={() => void confirmStock()} className="rounded-full bg-primary px-3 py-1.5 text-xs font-bold text-black disabled:opacity-60">Confirmer le stock</button>}
       <button disabled={busy} onClick={() => void out()} className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold hover:bg-secondary disabled:opacity-60">Je n'ai plus ce produit</button>
+    </div>
+  );
+}
+
+/** Commande expédiée par agence (hors Yaoundé / Douala) : étapes de l'expédition, en lecture seule. */
+type ShipSteps = { mode: "local" | "agency"; steps: { id: string; label: string; done: boolean; at: string | null }[]; current: string | null; agency: string | null; city: string | null };
+export function ShipStepsBlock({ orderId }: { orderId: string }) {
+  const [st, setSt] = useState<ShipSteps | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => void (supabase as any).rpc("seller_order_steps", { _order: orderId }).then(({ data }: { data: ShipSteps | null }) => { if (alive) setSt(data); });
+    load();
+    const t = window.setInterval(load, 30_000);
+    return () => { alive = false; window.clearInterval(t); };
+  }, [orderId]);
+  if (!st || st.mode !== "agency") return null;
+  return (
+    <div className="mt-4 rounded-xl border border-border p-4 text-sm">
+      <p className="font-semibold">Commande expédiée par agence{st.agency ? ` (${st.agency})` : ""} vers {st.city}</p>
+      <p className="mb-3 text-xs text-muted-foreground">Votre part est terminée quand le livreur dépose le colis à l'agence. Amachia suit ensuite l'expédition jusqu'au retrait par le client.</p>
+      <ol className="space-y-1.5">
+        {st.steps.map((s) => (
+          <li key={s.id} className="flex items-start gap-2">
+            <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full ${s.done ? "bg-primary text-black" : "bg-secondary text-muted-foreground"}`}>{s.done ? <Check size={11} strokeWidth={3} /> : null}</span>
+            <span className={s.done ? "" : "text-muted-foreground"}>{s.label}{s.at ? <span className="text-xs text-muted-foreground"> · {new Date(s.at).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Douala" })}</span> : null}</span>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

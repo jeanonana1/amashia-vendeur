@@ -9,12 +9,14 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const db = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-const SELLER = "https://amashia-vendeur.vercel.app/dashboard/applications";
+// Retour vers le site d'où le vendeur est parti (adresse officielle par défaut).
+const ORIGINS: Record<string, string> = { s: "https://seller.amachia.com", v: "https://amashia-vendeur.vercel.app" };
+const sellerUrl = (state: string) => `${ORIGINS[state.split(".")[1] ?? "s"] ?? ORIGINS.s}/dashboard/applications`;
 const FB = "https://graph.facebook.com/v21.0";
 const TT = "https://business-api.tiktok.com/open_api/v1.3";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
-const back = (q: string) => Response.redirect(`${SELLER}?${q}`, 302);
+const back = (q: string, state = "") => Response.redirect(`${sellerUrl(state)}?${q}`, 302);
 const redirectUri = (p: string) => `${URL_}/functions/v1/ads-oauth/${p}/callback`;
 const env = (k: string) => Deno.env.get(k) ?? "";
 
@@ -41,7 +43,7 @@ Deno.serve(async (req) => {
       const provider = m[1];
       const state = url.searchParams.get("state") ?? "";
       const { data: row } = await db.from("seller_ad_connections").select("id, status, created_at").eq("state", state).eq("provider", provider).maybeSingle();
-      if (!row || row.status !== "pending" || Date.now() - new Date(row.created_at).getTime() > 30 * 60_000) return back(`ads_error=${encodeURIComponent("Connexion expirée : réessayez.")}`);
+      if (!row || row.status !== "pending" || Date.now() - new Date(row.created_at).getTime() > 30 * 60_000) return back(`ads_error=${encodeURIComponent("Connexion expirée : réessayez.")}`, state);
       try {
         let token = "", expires: string | null = null, accounts: unknown[] = [];
         if (provider === "facebook") {
@@ -73,10 +75,10 @@ Deno.serve(async (req) => {
           }));
         }
         await db.from("seller_ad_connections").update({ status: "authorized", access_token: token, token_expires_at: expires, accounts, updated_at: new Date().toISOString() }).eq("id", row.id);
-        return back(`ads_connect=${provider}`);
+        return back(`ads_connect=${provider}`, state);
       } catch (e) {
         await db.from("seller_ad_connections").update({ status: "error", error: String((e as Error).message).slice(0, 300), updated_at: new Date().toISOString() }).eq("id", row.id);
-        return back(`ads_error=${encodeURIComponent(String((e as Error).message).slice(0, 200))}`);
+        return back(`ads_error=${encodeURIComponent(String((e as Error).message).slice(0, 200))}`, state);
       }
     }
 
@@ -107,7 +109,8 @@ Deno.serve(async (req) => {
       if (!appId || !env(provider === "facebook" ? "FACEBOOK_APP_SECRET" : "TIKTOK_APP_SECRET")) {
         return json({ error: `La connexion ${provider === "facebook" ? "Facebook" : "TikTok"} n'est pas encore activée par Amachia.`, not_configured: true }, 503);
       }
-      const state = crypto.randomUUID();
+      const origin = req.headers.get("origin") ?? "";
+      const state = `${crypto.randomUUID()}.${origin.includes("vercel.app") ? "v" : "s"}`;
       await db.from("seller_ad_connections").insert({ owner_id: u.user.id, provider, state, status: "pending" });
       const auth_url = provider === "facebook"
         ? `https://www.facebook.com/v21.0/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(redirectUri("facebook"))}&state=${state}&scope=ads_read,ads_management,business_management`
@@ -138,6 +141,6 @@ Deno.serve(async (req) => {
     }
     return json({ error: "Action inconnue." }, 400);
   } catch (e) {
-    return m ? back(`ads_error=${encodeURIComponent("Connexion impossible.")}`) : json({ error: String((e as Error).message ?? e) }, 500);
+    return m ? back(`ads_error=${encodeURIComponent("Connexion impossible.")}`, url.searchParams.get("state") ?? "") : json({ error: String((e as Error).message ?? e) }, 500);
   }
 });

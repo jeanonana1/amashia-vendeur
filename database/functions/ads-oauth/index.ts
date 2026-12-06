@@ -80,6 +80,20 @@ Deno.serve(async (req) => {
       }
     }
 
+    // ── vérification de la configuration (aucun secret renvoyé) ──
+    if (url.searchParams.get("check") === "1") {
+      const out: Record<string, unknown> = {};
+      if (env("FACEBOOK_APP_ID") && env("FACEBOOK_APP_SECRET")) {
+        const t = await (await fetch(`${FB}/oauth/access_token?client_id=${env("FACEBOOK_APP_ID")}&client_secret=${env("FACEBOOK_APP_SECRET")}&grant_type=client_credentials`)).json();
+        if (t.access_token) {
+          const app = await (await fetch(`${FB}/app?fields=name&access_token=${encodeURIComponent(t.access_token)}`)).json();
+          out.facebook = { ok: true, app: app.name ?? null };
+        } else out.facebook = { ok: false, error: t.error?.message ?? "codes refusés" };
+      } else out.facebook = { ok: false, error: "codes absents" };
+      out.tiktok = { configured: !!(env("TIKTOK_APP_ID") && env("TIKTOK_APP_SECRET")) };
+      return json(out);
+    }
+
     // ── actions du vendeur connecté ──
     const auth = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
     const { data: u } = await db.auth.getUser(auth);

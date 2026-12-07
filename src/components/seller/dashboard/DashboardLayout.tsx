@@ -1,3 +1,4 @@
+import { askConfirm } from "@/lib/dialog";
 import { ReviewPrompt } from "@/components/seller/dashboard/ReviewPrompt";
 import { ReassignAlerts } from "@/components/seller/dashboard/ReassignAlerts";
 import { LANG_KEY, preferredLang, setSellerLang } from "@/lib/sellerLang";
@@ -131,6 +132,7 @@ export function DashboardLayout({ title, subtitle, actions, children }: { title:
   }, [navigate]);
 
   async function logout() {
+    if (!(await askConfirm({ title: "Voulez-vous vraiment vous déconnecter ?", message: "Vous devrez saisir à nouveau votre e-mail et votre mot de passe pour revenir dans votre espace vendeur.", confirmLabel: "Me déconnecter", cancelLabel: "Annuler", danger: true }))) return;
     dashCache = null;
     await supabase.auth.signOut();
     navigate({ to: "/" });

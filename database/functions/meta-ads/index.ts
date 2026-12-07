@@ -140,6 +140,21 @@ Deno.serve(async (req) => {
             link: ld.link || vd.call_to_action?.value?.link || null, video: !!cr.object_story_spec?.video_data, stats: norm(ad.insights?.data?.[0]) };
         }) });
       }
+      // tout le compte d'un coup (ensembles + publicités) pour le diagnostic de rentabilité
+      if (b.action === "diagnose") {
+        const a = await account();
+        const [sets, ads] = await Promise.all([
+          graph("GET", `/${act}/adsets?limit=200&fields=id,name,campaign_id,status,effective_status,daily_budget,optimization_goal,targeting,${ins(range)}`, tk),
+          graph("GET", `/${act}/ads?limit=200&fields=id,name,campaign_id,adset_id,status,effective_status,creative{thumbnail_url,image_url},${ins(range)}`, tk),
+        ]);
+        return json({
+          currency: a.currency,
+          adsets: (sets.data ?? []).map((x: Record<string, any>) => ({ id: x.id, name: x.name, campaign_id: x.campaign_id, status: x.status, effective_status: x.effective_status,
+            daily_budget: budgetOut(x.daily_budget, a.currency), optimization_goal: x.optimization_goal, targeting: targeting(x.targeting), stats: norm(x.insights?.data?.[0]) })),
+          ads: (ads.data ?? []).map((x: Record<string, any>) => ({ id: x.id, name: x.name, campaign_id: x.campaign_id, adset_id: x.adset_id, status: x.status, effective_status: x.effective_status,
+            image: x.creative?.image_url || x.creative?.thumbnail_url || null, stats: norm(x.insights?.data?.[0]) })),
+        });
+      }
       if (b.action === "daily") {
         await own(b.id);
         const r = await graph("GET", `/${b.id}/insights?date_preset=${RANGES[range] ?? "last_30d"}&time_increment=1&limit=400&fields=spend,impressions,reach,clicks,actions,action_values`, tk);

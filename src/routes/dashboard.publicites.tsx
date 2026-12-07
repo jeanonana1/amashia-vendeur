@@ -185,8 +185,8 @@ function AdsManagerPage() {
       </div>
 
       {tab === "profit" ? (
-        <ProfitView ov={ov} am={am} campaigns={level === "campaigns" ? (rows as Campaign[] | null) : null} rangeLabel={RANGES.find((r) => r.id === range)!.label}
-          onSaved={() => void loadAmachia()} onOpenCampaign={(c) => { setTab("details"); setPath({ campaign: c }); }} />
+        <ProfitView range={range} ov={ov} am={am} campaigns={level === "campaigns" ? (rows as Campaign[] | null) : null} rangeLabel={RANGES.find((r) => r.id === range)!.label}
+          onSaved={() => void loadAll(true)} onOpenCampaign={(c) => { setTab("details"); setPath({ campaign: c }); }} />
       ) : (<>
 
       {/* fil d'Ariane */}
@@ -481,8 +481,8 @@ function UrlHelp() {
 }
 
 /* ───────── onglet « Suis-je rentable ? » : la réponse en un coup d'œil, en francs CFA ───────── */
-function ProfitView({ ov, am, campaigns, rangeLabel, onSaved, onOpenCampaign }: {
-  ov: Overview | null; am: Amachia | null; campaigns: Campaign[] | null; rangeLabel: string; onSaved: () => void; onOpenCampaign: (c: Campaign) => void;
+function ProfitView({ range, ov, am, campaigns, rangeLabel, onSaved, onOpenCampaign }: {
+  range: Range; ov: Overview | null; am: Amachia | null; campaigns: Campaign[] | null; rangeLabel: string; onSaved: () => void; onOpenCampaign: (c: Campaign) => void;
 }) {
   const [editMargin, setEditMargin] = useState(false);
   const [keep, setKeep] = useState("");
@@ -522,18 +522,6 @@ function ProfitView({ ov, am, campaigns, rangeLabel, onSaved, onOpenCampaign }: 
   else v = { tone: "bad", title: orders === 0 ? "Pas encore rentable : aucune vente pour l'instant" : "Pas encore rentable", text: `Pour l'instant vous perdez ${fcfa(-profit)} (${rangeLabel.toLowerCase()}) : vos publicités coûtent plus que ce qu'elles vous font gagner.` };
   const toneCls = { good: "border-emerald-500/40 bg-emerald-500/10", bad: "border-red-500/40 bg-red-500/10", wait: "border-amber-500/40 bg-amber-500/10", none: "border-border bg-card" }[v.tone];
   const icon = { good: "✅", bad: "⚠️", wait: "⏳", none: "💤" }[v.tone];
-
-  // conseils simples, déduits des chiffres
-  const t = ov.totals, tips: string[] = [];
-  if (!ov.pixel) tips.push("Aucun pixel n'est relié : choisissez-en un dans Applications, sinon Facebook ne sait pas qui achète et ne peut pas trouver d'acheteurs.");
-  if (t.impressions > 1000 && t.ctr < 1) tips.push(`Peu de personnes cliquent (${pct(t.ctr)} des personnes qui voient la publicité). Changez la photo ou le texte : montrez le produit en grand, le prix et un avantage clair.`);
-  if (t.link_clicks >= 20 && am.totals.carts === 0) tips.push("Des personnes cliquent mais n'ajoutent rien au panier : vérifiez la page produit (photos, description, prix, frais de livraison).");
-  if (am.totals.carts > 0 && orders === 0) tips.push(`${am.totals.carts} ajout${am.totals.carts > 1 ? "s" : ""} au panier mais aucune commande : le prix total ou la livraison freinent peut-être. Un petit coupon de réduction peut aider.`);
-  if (t.frequency > 3) tips.push(`Les mêmes personnes voient votre publicité ${t.frequency.toFixed(1).replace(".", ",")} fois en moyenne : elles s'en lassent. Changez le visuel ou élargissez la cible.`);
-  if (v.tone === "good" && spend > 0) tips.push("C'est rentable : augmentez le budget petit à petit (environ +20 % tous les 3 jours) pour vendre plus sans casser les résultats.");
-  if (v.tone === "bad" && orders > 0 && breakEven) tips.push("Gardez les campagnes en vert ci-dessous et mettez en pause celles en rouge : le budget ira là où ça vend.");
-  if (v.tone === "bad" && orders === 0 && spend >= 5000) tips.push("Aucune vente malgré la dépense : mettez la campagne en pause et revoyez le produit mis en avant, le prix ou le visuel avant de relancer.");
-  if (!tips.length && spend > 0) tips.push("Continuez ainsi et revenez demain : les chiffres deviennent fiables après quelques jours.");
 
   // campagnes : rentable ou non, en FCFA
   const byCampaign = (campaigns ?? []).filter((c) => c.stats.spend > 0 || c.stats.purchases > 0).map((c) => {
@@ -622,13 +610,8 @@ function ProfitView({ ov, am, campaigns, rangeLabel, onSaved, onOpenCampaign }: 
         </div>
       </div>
 
-      {/* conseils */}
-      {tips.length > 0 && (
-        <div className="bg-card border border-border rounded-2xl p-5 sm:p-6">
-          <h3 className="font-bold mb-3">Que faire maintenant ?</h3>
-          <ul className="space-y-2 text-sm">{tips.slice(0, 4).map((x) => <li key={x} className="flex gap-2"><span className="text-[#FF6800] font-bold">→</span><span>{x}</span></li>)}</ul>
-        </div>
-      )}
+      {/* plan d'action interactif */}
+      <ActionPlan range={range} ov={ov} am={am} campaigns={campaigns} fx={fx} m={m} cRate={cRate} tone={v.tone} onChanged={onSaved} />
 
       {/* campagnes en vert / rouge */}
       {byCampaign.length > 0 && (
@@ -649,6 +632,240 @@ function ProfitView({ ov, am, campaigns, rangeLabel, onSaved, onOpenCampaign }: 
               );
             })}
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ───────── plan d'action : ce qu'il faut faire, avec le bouton pour le faire ───────── */
+type DiagAdSet = { id: string; name: string; campaign_id: string; status: string; effective_status: string; daily_budget: number | null; optimization_goal: string; targeting: AdSet["targeting"]; stats: Stats };
+type DiagAd = { id: string; name: string; campaign_id: string; adset_id: string; status: string; effective_status: string; image: string | null; stats: Stats };
+type FbProduct = { id: string; title: string; price: number; original_price: number | null; stock: number | null; images: number; image: string | null; desc_len: number; rating: number | null; reviews: number | null; viewers: number; carts: number; orders: number; revenue: number };
+type Act = { label: string; run?: () => Promise<void>; confirm?: string; to?: string; search?: Record<string, string>; href?: string; copy?: string; primary?: boolean };
+type Item = { key: string; title: string; sub: string; img?: string | null; actions: Act[] };
+type Reco = { id: string; level: 1 | 2 | 3; title: string; why: string; gain?: number; actions: Act[]; items?: Item[] };
+
+function ActionPlan({ range, ov, am, campaigns, fx, m, cRate, tone, onChanged }: {
+  range: Range; ov: Overview; am: Amachia; campaigns: Campaign[] | null; fx: number; m: number | null; cRate: number; tone: string; onChanged: () => void;
+}) {
+  const [diag, setDiag] = useState<{ adsets: DiagAdSet[]; ads: DiagAd[] } | null>(null);
+  const [prods, setProds] = useState<FbProduct[] | null>(null);
+  const [catalogOn, setCatalogOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [done, setDone] = useState<Set<string>>(new Set());
+  const [showAll, setShowAll] = useState(false);
+
+  const reload = useCallback(async () => {
+    const [d, p, c] = await Promise.all([
+      call<{ adsets: DiagAdSet[]; ads: DiagAd[] }>({ action: "diagnose", range }).catch(() => ({ adsets: [], ads: [] })),
+      (supabase as any).rpc("seller_fb_products", { _since: sinceOf(range) }),
+      (supabase as any).rpc("seller_meta_catalog"),
+    ]);
+    setDiag(d); setProds((p.data as FbProduct[]) ?? []); setCatalogOn((c.data as { status?: string } | null)?.status === "active");
+  }, [range]);
+  useEffect(() => { setDiag(null); void reload(); }, [reload]);
+
+  const actNum = ov.account.id.replace(/^act_/, "");
+  const am_ = (lvl: "campaigns" | "adsets" | "ads", id: string) => `https://adsmanager.facebook.com/adsmanager/manage/${lvl}?act=${actNum}&selected_${lvl === "campaigns" ? "campaign" : lvl === "adsets" ? "adset" : "ad"}_ids=${id}`;
+  const pause = (id: string, name: string): Act => ({ label: "Mettre en pause", confirm: `Mettre en pause « ${name} » dans Facebook ?`, run: async () => { await call({ action: "set_status", id, status: "PAUSED" }); } });
+
+  async function runAct(key: string, a: Act) {
+    if (a.copy) { await navigator.clipboard.writeText(a.copy); toast.success("Copié"); return; }
+    if (!a.run) return;
+    if (a.confirm && !(await askConfirm({ title: a.confirm, message: "Le changement est appliqué tout de suite dans votre compte Facebook.", danger: false }))) return;
+    setBusy(key);
+    try { await a.run(); setDone((s) => new Set(s).add(key)); toast.success("C'est fait dans Facebook"); onChanged(); void reload(); }
+    catch (e) { toast.error((e as Error).message); }
+    finally { setBusy(null); }
+  }
+
+  if (!diag || !prods) return (
+    <div className="bg-card border border-border rounded-2xl p-5 sm:p-6">
+      <h3 className="font-bold mb-3">Votre plan d'action</h3>
+      <p className="text-sm text-muted-foreground mb-3">Analyse de vos publicités, de vos fiches produits et de vos ventes…</p>
+      <div className="space-y-2">{[0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-secondary" />)}</div>
+    </div>
+  );
+
+  const X = (v: number) => v * fx; // devise du compte → FCFA
+  const recos: Reco[] = [];
+  const marginOk = m != null;
+  const prof = (salesF: number, spendF: number) => (m != null ? salesF * (m - cRate) - spendF : salesF - spendF);
+  const amFor = (c: Campaign) => am.campaigns.find((x) => x.campaign === c.id || x.campaign.trim().toLowerCase() === c.name.trim().toLowerCase());
+  const camps = (campaigns ?? []).map((c) => { const a = amFor(c); const sales = a ? a.revenue : X(c.stats.purchase_value); return { c, sales, spend: X(c.stats.spend), orders: a ? a.orders : c.stats.purchases, profit: prof(a ? a.revenue : X(c.stats.purchase_value), X(c.stats.spend)) }; });
+  const active = (s: string) => s === "ACTIVE";
+
+  // 0. bases manquantes
+  if (!ov.pixel) recos.push({ id: "pixel", level: 1, title: "Reliez un pixel à votre compte", why: "Sans pixel, Facebook ne sait pas qui achète chez vous : il montre vos publicités au hasard et vous payez plus cher chaque vente.", actions: [{ label: "Choisir mon pixel", to: "/dashboard/applications", primary: true }] });
+
+  // 1. campagnes qui perdent de l'argent
+  const losers = camps.filter((x) => active(x.c.status) && x.spend >= 2000 && x.profit < 0).sort((a, b) => a.profit - b.profit);
+  if (losers.length) recos.push({
+    id: "losers", level: 1, gain: losers.reduce((s, x) => s - x.profit, 0),
+    title: `${losers.length} campagne${losers.length > 1 ? "s" : ""} vous fai${losers.length > 1 ? "on" : ""}t perdre de l'argent`,
+    why: `Elles ont coûté ${fcfa(losers.reduce((s, x) => s + x.spend, 0))} et rapporté moins qu'elles ne coûtent${marginOk ? " (après coût des produits et commission)" : ""}. Les mettre en pause évite de perdre ${fcfa(losers.reduce((s, x) => s - x.profit, 0))} sur une période comme celle-ci.`,
+    actions: losers.length > 1 ? [{ label: "Tout mettre en pause", primary: true, confirm: `Mettre en pause ${losers.length} campagnes dans Facebook ?`, run: async () => { for (const x of losers) await call({ action: "set_status", id: x.c.id, status: "PAUSED" }); } }] : [],
+    items: losers.map((x) => ({ key: `lc-${x.c.id}`, title: x.c.name, sub: `Pub ${fcfa(x.spend)} · ventes ${fcfa(x.sales)} · ${x.orders} cmd · ${x.profit < 0 ? "−" : "+"}${fcfa(Math.abs(x.profit))}`, actions: [pause(x.c.id, x.c.name), { label: "Voir", href: am_("campaigns", x.c.id) }] })),
+  });
+
+  // 2. ensembles de publicités qui dépensent sans aucun résultat
+  const deadSets = diag.adsets.filter((s) => active(s.status) && X(s.stats.spend) >= 3000 && s.stats.purchases === 0 && s.stats.add_to_cart === 0 && s.stats.messages === 0);
+  if (deadSets.length) recos.push({
+    id: "deadsets", level: 1, gain: deadSets.reduce((s, x) => s + X(x.stats.spend), 0),
+    title: `${deadSets.length} audience${deadSets.length > 1 ? "s" : ""} dépense${deadSets.length > 1 ? "nt" : ""} sans rien vendre`,
+    why: "Ces ensembles de publicités ont consommé du budget sans un seul ajout au panier ni achat : la cible n'est pas la bonne. Mettez-les en pause, le budget ira vers les audiences qui achètent.",
+    actions: [],
+    items: deadSets.map((s) => ({ key: `ds-${s.id}`, title: s.name, sub: `${fcfa(X(s.stats.spend))} dépensés · ${n(s.stats.link_clicks)} clics · ${s.targeting ? `${s.targeting.age}, ${s.targeting.genders}${s.targeting.places.length ? `, ${s.targeting.places.slice(0, 2).join(", ")}` : ""}` : ""}`, actions: [pause(s.id, s.name), { label: "Modifier la cible", href: am_("adsets", s.id) }] })),
+  });
+
+  // 3. publicités dont le visuel n'attire pas (comparées aux autres du même ensemble)
+  const weakAds = diag.ads.filter((ad) => active(ad.status) && ad.stats.impressions >= 1000 && ad.stats.ctr < 0.8);
+  const bestCtr = Math.max(0, ...diag.ads.filter((a) => a.stats.impressions >= 1000).map((a) => a.stats.ctr));
+  if (weakAds.length) recos.push({
+    id: "weakads", level: 2, gain: weakAds.reduce((s, a) => s + X(a.stats.spend) * 0.3, 0),
+    title: `${weakAds.length} publicité${weakAds.length > 1 ? "s" : ""} attire${weakAds.length > 1 ? "nt" : ""} trop peu de clics`,
+    why: `Moins de 1 personne sur 100 clique (${bestCtr >= 1 ? `votre meilleure publicité fait ${pct(bestCtr)}` : "un bon niveau est au-dessus de 1 %"}). Montrez le produit en grand, le prix et un avantage clair (livraison rapide, paiement à la livraison) dans les 3 premières secondes.`,
+    actions: [],
+    items: weakAds.map((a) => ({ key: `wa-${a.id}`, title: a.name, img: a.image, sub: `Taux de clic ${pct(a.stats.ctr)} · ${fcfa(X(a.stats.spend))} dépensés`, actions: [pause(a.id, a.name), { label: "Changer le visuel", href: am_("ads", a.id) }] })),
+  });
+
+  // 4. produits : les visiteurs regardent mais n'achètent pas
+  const prodIssues = prods.filter((p) => p.viewers >= 8 && (p.carts / Math.max(1, p.viewers) < 0.05 || (p.stock ?? 1) <= 0)).map((p) => {
+    const fixes: string[] = [];
+    if ((p.stock ?? 1) <= 0) fixes.push("en rupture de stock : la publicité amène des clients qui ne peuvent pas acheter");
+    if (p.images < 3) fixes.push(`${p.images} photo${p.images > 1 ? "s" : ""} seulement (mettez-en au moins 4 : face, dos, détail, porté)`);
+    if (p.desc_len < 300) fixes.push("description trop courte (taille, matière, utilisation, garantie)");
+    if (!p.original_price || p.original_price <= p.price) fixes.push("aucun prix barré : une petite réduction visible aide à décider");
+    if (!p.reviews) fixes.push("aucun avis client : demandez un avis à vos premiers acheteurs");
+    return { p, fixes };
+  }).filter((x) => x.fixes.length);
+  if (prodIssues.length) recos.push({
+    id: "products", level: prodIssues.some((x) => (x.p.stock ?? 1) <= 0) ? 1 : 2,
+    title: `${prodIssues.length} fiche${prodIssues.length > 1 ? "s" : ""} produit freine${prodIssues.length > 1 ? "nt" : ""} vos ventes`,
+    why: "Les visiteurs venus de Facebook ouvrent ces produits mais ne les ajoutent presque jamais au panier. La publicité fait son travail : c'est la fiche qui ne convainc pas.",
+    actions: [],
+    items: prodIssues.map(({ p, fixes }) => ({ key: `pr-${p.id}`, title: p.title, img: p.image, sub: `${n(p.viewers)} visiteurs · ${n(p.carts)} paniers — ${fixes.join(" ; ")}`, actions: [{ label: "Améliorer la fiche", to: "/dashboard/produits/ajouter", search: { id: p.id }, primary: true }] })),
+  });
+
+  // 5. paniers abandonnés
+  if (am.totals.carts >= 3 && am.totals.orders / Math.max(1, am.totals.carts) < 0.2) recos.push({
+    id: "carts", level: 2, gain: Math.round((am.totals.carts * 0.1) * (am.totals.orders ? am.totals.revenue / am.totals.orders : 0) * (m != null ? m - cRate : 0.2)),
+    title: "Beaucoup de paniers, peu de commandes",
+    why: `${n(am.totals.carts)} ajouts au panier pour ${n(am.totals.orders)} commande${am.totals.orders > 1 ? "s" : ""}. Le prix final (avec livraison) surprend souvent. Un coupon de réduction ou la livraison offerte dès un certain montant fait revenir une partie de ces clients.`,
+    actions: [{ label: "Créer un coupon", to: "/dashboard/promotions", primary: true }],
+  });
+
+  // 6. audience fatiguée
+  const tired = diag.adsets.filter((s) => active(s.status) && s.stats.frequency > 3 && s.stats.impressions > 2000);
+  if (tired.length) recos.push({
+    id: "tired", level: 2, title: `${tired.length} audience${tired.length > 1 ? "s" : ""} fatiguée${tired.length > 1 ? "s" : ""}`,
+    why: "Les mêmes personnes voient votre publicité plus de 3 fois : elles ne cliquent plus et chaque vente coûte plus cher. Ajoutez un nouveau visuel ou élargissez la cible (âge, villes, centres d'intérêt).",
+    actions: [], items: tired.map((s) => ({ key: `ti-${s.id}`, title: s.name, sub: `Vue ${s.stats.frequency.toFixed(1).replace(".", ",")} fois par personne · ${n(s.stats.reach)} personnes touchées`, actions: [{ label: "Élargir la cible", href: am_("adsets", s.id) }] })),
+  });
+
+  // 7. marge trop faible pour faire de la publicité
+  if (m != null && m - cRate < 0.2) recos.push({
+    id: "margin", level: m - cRate <= 0 ? 1 : 2,
+    title: m - cRate <= 0 ? "Votre marge ne couvre même pas la commission" : "Votre marge est trop faible pour la publicité",
+    why: `Il vous reste ${fcfa((m - cRate) * 10000)} sur 10 000 FCFA vendus avant publicité : il faudrait vendre ${m - cRate > 0 ? fcfa(1000 / (m - cRate)) : "un montant impossible"} pour chaque 1 000 FCFA de pub. Faites la publicité de vos produits les plus rentables, proposez des lots (2 articles) ou ajustez légèrement vos prix.`,
+    actions: [{ label: "Voir mes produits", to: "/dashboard/produits/", primary: true }],
+  });
+
+  // 8. ventes non reliées aux campagnes
+  if (ov.totals.purchases > 0 && am.campaigns.length === 0) recos.push({
+    id: "utm", level: 3, title: "Reliez vos ventes à chaque campagne",
+    why: "Facebook voit des achats, mais Amachia ne sait pas encore de quelle campagne ils viennent. Collez ce texte dans « Paramètres d'URL » de chaque publicité : le calcul campagne par campagne deviendra exact.",
+    actions: [{ label: "Copier le texte", copy: "utm_source=facebook&utm_medium=paid&utm_campaign={{campaign.id}}&utm_content={{ad.id}}", primary: true }],
+  });
+
+  // 9. ce qui marche : augmenter le budget des gagnantes
+  const winners = camps.filter((x) => active(x.c.status) && x.orders > 0 && x.profit > 0).sort((a, b) => b.profit - a.profit);
+  const scalable = winners.filter((x) => x.c.daily_budget);
+  const scalableSets = diag.adsets.filter((s) => active(s.status) && s.daily_budget && winners.some((w) => w.c.id === s.campaign_id && !w.c.daily_budget) && s.stats.purchases > 0);
+  if (winners.length) recos.push({
+    id: "scale", level: tone === "good" ? 1 : 2, gain: winners.reduce((s, x) => s + x.profit * 0.15, 0),
+    title: `${winners.length} campagne${winners.length > 1 ? "s" : ""} gagne${winners.length > 1 ? "nt" : ""} de l'argent : donnez-leur plus de budget`,
+    why: "Augmenter le budget de 20 % tous les 3 jours permet de vendre plus sans perturber Facebook. Une hausse trop brutale fait souvent remonter le coût par vente.",
+    actions: [],
+    items: [
+      ...scalable.map((x) => ({ key: `sc-${x.c.id}`, title: x.c.name, sub: `Gagne ${fcfa(x.profit)} · budget ${fcfa(X(x.c.daily_budget!))}/jour → ${fcfa(X(x.c.daily_budget! * 1.2))}/jour`, actions: [{ label: "+20 % de budget", primary: true, confirm: `Passer « ${x.c.name} » à ${ov.account.currency === "XAF" ? fcfa(x.c.daily_budget! * 1.2) : (x.c.daily_budget! * 1.2).toFixed(2) + " " + ov.account.currency} par jour ?`, run: async () => { await call({ action: "set_budget", id: x.c.id, daily_budget: Math.round(x.c.daily_budget! * 1.2 * 100) / 100 }); } }] })),
+      ...scalableSets.map((s) => ({ key: `ss-${s.id}`, title: s.name, sub: `${n(s.stats.purchases)} achat${s.stats.purchases > 1 ? "s" : ""} · budget ${fcfa(X(s.daily_budget!))}/jour → ${fcfa(X(s.daily_budget! * 1.2))}/jour`, actions: [{ label: "+20 % de budget", primary: true, confirm: `Augmenter de 20 % le budget de « ${s.name} » ?`, run: async () => { await call({ action: "set_budget", id: s.id, daily_budget: Math.round(s.daily_budget! * 1.2 * 100) / 100 }); } }] })),
+      ...winners.filter((x) => !x.c.daily_budget && !scalableSets.some((s) => s.campaign_id === x.c.id)).map((x) => ({ key: `sw-${x.c.id}`, title: x.c.name, sub: `Gagne ${fcfa(x.profit)} · budget défini dans Facebook`, actions: [{ label: "Ouvrir", href: am_("campaigns", x.c.id) }] })),
+    ],
+  });
+
+  // 10. dupliquer la meilleure publicité
+  const bestAd = [...diag.ads].filter((a) => a.stats.purchases > 0 || (a.stats.impressions >= 1000 && a.stats.ctr >= 1.5)).sort((a, b) => b.stats.purchases - a.stats.purchases || b.stats.ctr - a.stats.ctr)[0];
+  if (bestAd) recos.push({
+    id: "bestad", level: 3, title: "Votre meilleure publicité mérite d'être déclinée",
+    why: `« ${bestAd.name} » ${bestAd.stats.purchases ? `a fait ${bestAd.stats.purchases} achat${bestAd.stats.purchases > 1 ? "s" : ""}` : `attire ${pct(bestAd.stats.ctr)} de clics`}. Dupliquez-la vers une nouvelle audience ou avec un autre produit : c'est le moyen le plus sûr de vendre plus.`,
+    actions: [], items: [{ key: `ba-${bestAd.id}`, title: bestAd.name, img: bestAd.image, sub: `${fcfa(X(bestAd.stats.spend))} dépensés · taux de clic ${pct(bestAd.stats.ctr)}`, actions: [{ label: "Dupliquer dans Facebook", href: am_("ads", bestAd.id), primary: true }] }],
+  });
+
+  // 11. produit vedette
+  const star = [...prods].sort((a, b) => b.orders - a.orders || b.carts - a.carts)[0];
+  if (star && star.orders > 0) recos.push({
+    id: "star", level: 3, title: `Mettez « ${star.title.slice(0, 50)} » en avant`,
+    why: `C'est le produit qui se vend le mieux depuis Facebook (${star.orders} commande${star.orders > 1 ? "s" : ""}, ${fcfa(star.revenue)}). Une publicité dédiée à ce produit a les meilleures chances d'être rentable.`,
+    actions: [{ label: "Créer une publicité", href: `https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${actNum}`, primary: true }],
+  });
+
+  // 12. relancer les visiteurs avec le catalogue
+  if (catalogOn === false) recos.push({
+    id: "catalog", level: tone === "good" ? 2 : 3, title: "Relancez automatiquement les visiteurs qui n'ont pas acheté",
+    why: "Activez le catalogue : Facebook pourra montrer à chaque visiteur le produit exact qu'il a regardé sur Amachia. Ce sont souvent les publicités les plus rentables.",
+    actions: [{ label: "Activer le catalogue", to: "/dashboard/applications", primary: true }],
+  });
+
+  const sorted = recos.sort((a, b) => a.level - b.level || (b.gain ?? 0) - (a.gain ?? 0));
+  const visible = showAll ? sorted : sorted.slice(0, 4);
+  const totalGain = sorted.reduce((s, r) => s + (r.gain ?? 0), 0);
+  const LV = { 1: { t: "Prioritaire", c: "bg-red-500/15 text-red-500" }, 2: { t: "Important", c: "bg-amber-500/15 text-amber-500" }, 3: { t: "Pour aller plus loin", c: "bg-sky-500/15 text-sky-500" } } as const;
+
+  const btn = (key: string, a: Act) => {
+    const cls = `px-3.5 py-2 rounded-full text-xs font-semibold transition disabled:opacity-60 ${a.primary ? "bg-gradient-primary text-black" : "bg-secondary hover:bg-secondary/70"}`;
+    if (done.has(key)) return <span key={a.label} className="px-3.5 py-2 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-500 flex items-center gap-1">✓ Fait</span>;
+    if (a.to) return <Link key={a.label} to={a.to as never} search={a.search as never} className={cls}>{a.label}</Link>;
+    if (a.href) return <a key={a.label} href={a.href} target="_blank" rel="noreferrer" className={`${cls} inline-flex items-center gap-1`}>{a.label} <ExternalLink size={11} /></a>;
+    return <button key={a.label} disabled={busy === key} onClick={() => void runAct(key, a)} className={cls}>{busy === key ? "…" : a.label}</button>;
+  };
+
+  return (
+    <div className="bg-card border border-border rounded-2xl p-5 sm:p-6">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-1">
+        <h3 className="font-bold text-lg">{tone === "good" ? "Pour gagner encore plus" : "Pour devenir rentable"}</h3>
+        {sorted.length > 0 && <span className="text-xs text-muted-foreground">{sorted.length} action{sorted.length > 1 ? "s" : ""} recommandée{sorted.length > 1 ? "s" : ""}{totalGain > 0 ? ` · jusqu'à ${fcfa(totalGain)} de mieux sur une période comme celle-ci` : ""}</span>}
+      </div>
+      <p className="text-xs text-muted-foreground mb-4">Analyse de vos campagnes, audiences, publicités, fiches produits et ventes Amachia. Les boutons agissent directement dans Facebook ou ouvrent la bonne page.</p>
+      {sorted.length === 0 ? (
+        <p className="rounded-xl bg-secondary/60 p-4 text-sm">{ov.totals.spend > 0 ? "Rien d'anormal détecté. Laissez tourner vos publicités 2 à 3 jours de plus, puis revenez : les recommandations s'affinent avec les chiffres." : "Aucune publicité n'a tourné sur cette période. Choisissez « 7 jours » ou « 30 jours » pour analyser vos dernières campagnes."}</p>
+      ) : (
+        <div className="space-y-3">
+          {visible.map((r, i) => (
+            <div key={r.id} className="rounded-xl border border-border p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-foreground text-background text-xs font-bold">{i + 1}</span>
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${LV[r.level].c}`}>{LV[r.level].t}</span>
+                {r.gain ? <span className="text-[11px] font-semibold text-emerald-500">≈ +{fcfa(r.gain)}</span> : null}
+              </div>
+              <p className="mt-2 font-bold">{r.title}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{r.why}</p>
+              {r.items && r.items.length > 0 && (
+                <div className="mt-3 space-y-2">
+                  {r.items.slice(0, 6).map((it) => (
+                    <div key={it.key} className="flex flex-wrap items-center gap-3 rounded-lg bg-secondary/50 p-2.5">
+                      {it.img !== undefined && <div className="h-11 w-11 shrink-0 overflow-hidden rounded-md bg-secondary">{it.img && <img src={it.img} alt="" className="h-full w-full object-cover" loading="lazy" />}</div>}
+                      <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{it.title}</p><p className="text-xs text-muted-foreground">{it.sub}</p></div>
+                      <div className="flex flex-wrap gap-1.5">{it.actions.map((a) => btn(`${it.key}:${a.label}`, a))}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {r.actions.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{r.actions.map((a) => btn(`${r.id}:${a.label}`, a))}</div>}
+            </div>
+          ))}
+          {sorted.length > 4 && <button onClick={() => setShowAll((s) => !s)} className="w-full py-2.5 rounded-full bg-secondary text-sm font-semibold">{showAll ? "Voir moins" : `Voir les ${sorted.length - 4} autres actions`}</button>}
         </div>
       )}
     </div>

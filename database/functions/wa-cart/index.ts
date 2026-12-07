@@ -3,8 +3,8 @@
 //  POST {action:"send", user_ids:[…]}         → relance immédiate de ces clients (administrateur connecté)
 //  POST {action:"cron"} + en-tête x-cron-key  → relance automatique (toutes les heures, si activée dans l'admin)
 // WhatsApp n'autorise, pour un premier message envoyé par une entreprise, qu'un MODÈLE validé par Meta :
-// le modèle (par défaut « panier_abandonne », langue « fr ») doit contenir 4 variables :
-//   {{1}} prénom · {{2}} articles · {{3}} montant · {{4}} lien du panier
+// le modèle (par défaut « panier_abandonne », langue « fr ») a un en-tête IMAGE (photo du produit) et 4 variables :
+//   {{1}} prénom · {{2}} articles · {{3}} montant · {{4}} lien de la fiche produit
 // Secrets : WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, (WHATSAPP_TEMPLATE, WHATSAPP_TEMPLATE_LANG), CART_CRON_KEY.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
@@ -17,7 +17,23 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 const configured = () => !!(env("WHATSAPP_TOKEN") && env("WHATSAPP_PHONE_NUMBER_ID"));
 const fcfa = (n: number) => `${Math.round(n).toLocaleString("fr-FR").replace(/ /g, " ")} FCFA`;
 
-type Cart = { user_id: string; name: string | null; phone: string | null; value: number; qty: number; reminders: number; last_at: string; items: { title: string }[] };
+type Cart = { user_id: string; name: string | null; phone: string | null; value: number; qty: number; reminders: number; last_at: string; items: { title: string; image?: string | null; ref?: number | null; id?: string }[] };
+
+// fiche produit officielle (même adresse que le site client) et photo principale en JPEG (WhatsApp refuse le WebP)
+const STOP = new Set(["le","la","les","l","un","une","des","de","du","d","et","ou","a","au","aux","en","pour","par","sur","avec","sans","dans","ce","ces","cet","cette","son","sa","ses","votre","vos","notre","nos","the","and","of","for","with","to","in","on"]);
+function slugify(t: string) {
+  const w = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[œŒ]/g, "oe").replace(/[æÆ]/g, "ae").toLowerCase().replace(/['’`]/g, " ").replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/).filter(Boolean);
+  const k = w.filter((x) => !STOP.has(x));
+  return (k.length ? k : w).slice(0, 8).join("-") || "produit";
+}
+const UTM = "utm_source=whatsapp&utm_medium=relance&utm_campaign=panier-abandonne";
+const STORE = `${URL_}/storage/v1/object/public/`;
+function jpeg(u?: string | null) {
+  if (!u) return null;
+  if (/\.(jpe?g|png)(\?|$)/i.test(u) || !u.startsWith(STORE)) return u;
+  const path = u.slice(STORE.length).split("?")[0];
+  return `${URL_}/functions/v1/meta-catalog/img/${btoa(unescape(encodeURIComponent(path))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}.jpg`;
+}
 
 function intlPhone(p: string | null) {
   const d = String(p ?? "").replace(/\D/g, "");
@@ -30,7 +46,10 @@ async function sendOne(c: Cart, mode: "manual" | "auto", by: string | null) {
   const to = intlPhone(c.phone);
   const first = (c.name ?? "").trim().split(/\s+/)[0] || "cher client";
   const articles = c.items.length === 1 ? `« ${c.items[0].title.slice(0, 60)} »` : `${c.qty} articles`;
-  const vars = [first, articles, fcfa(c.value), "https://amachia.com/cart"];
+  const top = c.items[0];
+  const link = top?.ref ? `https://amachia.com/${slugify(top.title)}/p/${top.ref}?${UTM}` : `https://amachia.com/cart?${UTM}`;
+  const vars = [first, articles, fcfa(c.value), link];
+  const image = jpeg(top?.image);
   let status: "sent" | "failed" = "failed", error: string | null = null;
   if (!to) error = "Numéro de téléphone absent ou invalide";
   else {
@@ -38,7 +57,11 @@ async function sendOne(c: Cart, mode: "manual" | "auto", by: string | null) {
       method: "POST", headers: { Authorization: `Bearer ${env("WHATSAPP_TOKEN")}`, "Content-Type": "application/json" },
       body: JSON.stringify({ messaging_product: "whatsapp", to, type: "template", template: {
         name: env("WHATSAPP_TEMPLATE", "panier_abandonne"), language: { code: env("WHATSAPP_TEMPLATE_LANG", "fr") },
-        components: [{ type: "body", parameters: vars.map((text) => ({ type: "text", text })) }] } }),
+        components: [
+          // en-tête « Image » du modèle : la photo principale du produit
+          ...(image ? [{ type: "header", parameters: [{ type: "image", image: { link: image } }] }] : []),
+          { type: "body", parameters: vars.map((text) => ({ type: "text", text })) },
+        ] } }),
     });
     const d = await r.json().catch(() => ({}));
     if (r.ok && !d.error) status = "sent"; else error = String(d.error?.error_user_msg || d.error?.message || `Erreur ${r.status}`).slice(0, 300);

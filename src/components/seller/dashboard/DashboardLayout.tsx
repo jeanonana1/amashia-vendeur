@@ -134,7 +134,7 @@ export function DashboardLayout({ title, subtitle, actions, children }: { title:
   async function logout() {
     if (!(await askConfirm({ title: "Voulez-vous vraiment vous déconnecter ?", message: "Vous devrez saisir à nouveau votre e-mail et votre mot de passe pour revenir dans votre espace vendeur.", confirmLabel: "Me déconnecter", cancelLabel: "Annuler", danger: false }))) return;
     dashCache = null;
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     navigate({ to: "/" });
   }
 

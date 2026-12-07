@@ -37,6 +37,7 @@ import { Route as DashboardNotificationsRouteImport } from './routes/dashboard.n
 import { Route as DashboardPaiementsRouteImport } from './routes/dashboard.paiements'
 import { Route as DashboardParametresRouteImport } from './routes/dashboard.parametres'
 import { Route as DashboardPromotionsRouteImport } from './routes/dashboard.promotions'
+import { Route as DashboardPublicitesRouteImport } from './routes/dashboard.publicites'
 import { Route as DashboardReapprovisionnementRouteImport } from './routes/dashboard.reapprovisionnement'
 import { Route as DashboardRetoursRouteImport } from './routes/dashboard.retours'
 import { Route as DashboardSignalementsRouteImport } from './routes/dashboard.signalements'
@@ -187,6 +188,11 @@ const DashboardPromotionsRoute = DashboardPromotionsRouteImport.update({
   path: '/promotions',
   getParentRoute: () => DashboardRoute,
 } as any)
+const DashboardPublicitesRoute = DashboardPublicitesRouteImport.update({
+  id: '/publicites',
+  path: '/publicites',
+  getParentRoute: () => DashboardRoute,
+} as any)
 const DashboardReapprovisionnementRoute =
   DashboardReapprovisionnementRouteImport.update({
     id: '/reapprovisionnement',
@@ -263,6 +269,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/paiements': typeof DashboardPaiementsRoute
   '/dashboard/parametres': typeof DashboardParametresRoute
   '/dashboard/promotions': typeof DashboardPromotionsRoute
+  '/dashboard/publicites': typeof DashboardPublicitesRoute
   '/dashboard/reapprovisionnement': typeof DashboardReapprovisionnementRoute
   '/dashboard/retours': typeof DashboardRetoursRoute
   '/dashboard/signalements': typeof DashboardSignalementsRoute
@@ -301,6 +308,7 @@ export interface FileRoutesByTo {
   '/dashboard/paiements': typeof DashboardPaiementsRoute
   '/dashboard/parametres': typeof DashboardParametresRoute
   '/dashboard/promotions': typeof DashboardPromotionsRoute
+  '/dashboard/publicites': typeof DashboardPublicitesRoute
   '/dashboard/reapprovisionnement': typeof DashboardReapprovisionnementRoute
   '/dashboard/retours': typeof DashboardRetoursRoute
   '/dashboard/signalements': typeof DashboardSignalementsRoute
@@ -341,6 +349,7 @@ export interface FileRoutesById {
   '/dashboard/paiements': typeof DashboardPaiementsRoute
   '/dashboard/parametres': typeof DashboardParametresRoute
   '/dashboard/promotions': typeof DashboardPromotionsRoute
+  '/dashboard/publicites': typeof DashboardPublicitesRoute
   '/dashboard/reapprovisionnement': typeof DashboardReapprovisionnementRoute
   '/dashboard/retours': typeof DashboardRetoursRoute
   '/dashboard/signalements': typeof DashboardSignalementsRoute
@@ -382,6 +391,7 @@ export interface FileRouteTypes {
     | '/dashboard/paiements'
     | '/dashboard/parametres'
     | '/dashboard/promotions'
+    | '/dashboard/publicites'
     | '/dashboard/reapprovisionnement'
     | '/dashboard/retours'
     | '/dashboard/signalements'
@@ -420,6 +430,7 @@ export interface FileRouteTypes {
     | '/dashboard/paiements'
     | '/dashboard/parametres'
     | '/dashboard/promotions'
+    | '/dashboard/publicites'
     | '/dashboard/reapprovisionnement'
     | '/dashboard/retours'
     | '/dashboard/signalements'
@@ -459,6 +470,7 @@ export interface FileRouteTypes {
     | '/dashboard/paiements'
     | '/dashboard/parametres'
     | '/dashboard/promotions'
+    | '/dashboard/publicites'
     | '/dashboard/reapprovisionnement'
     | '/dashboard/retours'
     | '/dashboard/signalements'
@@ -686,6 +698,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardPromotionsRouteImport
       parentRoute: typeof DashboardRoute
     }
+    '/dashboard/publicites': {
+      id: '/dashboard/publicites'
+      path: '/publicites'
+      fullPath: '/dashboard/publicites'
+      preLoaderRoute: typeof DashboardPublicitesRouteImport
+      parentRoute: typeof DashboardRoute
+    }
     '/dashboard/reapprovisionnement': {
       id: '/dashboard/reapprovisionnement'
       path: '/reapprovisionnement'
@@ -768,6 +787,7 @@ interface DashboardRouteChildren {
   DashboardPaiementsRoute: typeof DashboardPaiementsRoute
   DashboardParametresRoute: typeof DashboardParametresRoute
   DashboardPromotionsRoute: typeof DashboardPromotionsRoute
+  DashboardPublicitesRoute: typeof DashboardPublicitesRoute
   DashboardReapprovisionnementRoute: typeof DashboardReapprovisionnementRoute
   DashboardRetoursRoute: typeof DashboardRetoursRoute
   DashboardSignalementsRoute: typeof DashboardSignalementsRoute
@@ -794,6 +814,7 @@ const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardPaiementsRoute: DashboardPaiementsRoute,
   DashboardParametresRoute: DashboardParametresRoute,
   DashboardPromotionsRoute: DashboardPromotionsRoute,
+  DashboardPublicitesRoute: DashboardPublicitesRoute,
   DashboardReapprovisionnementRoute: DashboardReapprovisionnementRoute,
   DashboardRetoursRoute: DashboardRetoursRoute,
   DashboardSignalementsRoute: DashboardSignalementsRoute,

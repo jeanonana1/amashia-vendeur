@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { askConfirm } from "@/lib/dialog";
 import { useEffect, useState } from "react";
 import { DashboardLayout } from "@/components/seller/dashboard/DashboardLayout";
@@ -123,7 +123,9 @@ function AppsPage() {
       <div className="bg-card border border-border rounded-2xl p-6">
         <div className="flex items-center justify-between mb-5">
           <h3 className="font-bold flex items-center gap-2"><Target size={18} /> Campagnes publicitaires</h3>
-          <span className="text-xs text-muted-foreground">30 derniers jours · données réelles de vos comptes</span>
+          {conns.facebook?.status === "connected"
+            ? <Link to="/dashboard/publicites" className="px-4 py-2 rounded-full bg-gradient-primary text-black text-xs font-semibold">Gestionnaire complet →</Link>
+            : <span className="text-xs text-muted-foreground">30 derniers jours · données réelles de vos comptes</span>}
         </div>
         {(["facebook"] as Provider[]).every((p) => conns[p]?.status !== "connected") ? (
           <div className="py-12 text-center text-muted-foreground text-sm">Connectez un compte publicitaire pour voir vos campagnes ici.</div>

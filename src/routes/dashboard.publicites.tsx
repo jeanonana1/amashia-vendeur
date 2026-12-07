@@ -18,12 +18,12 @@ type Stats = {
   engagement: number; video_views: number; roas: number; cost_per_purchase: number;
 };
 type Day = Stats & { date: string };
-type Overview = { account: { id: string; name: string; currency: string; status: number; timezone: string; amount_spent: number | null; balance: number | null }; pixel: { id: string; name: string } | null; totals: Stats; daily: Day[] };
+type Overview = { account: { id: string; name: string; currency: string; status: number; timezone: string; amount_spent: number | null; balance: number | null }; pixel: { id: string; name: string } | null; totals: Stats; daily: Day[]; fx_to_xaf?: number };
 type Campaign = { id: string; name: string; status: string; effective_status: string; objective: string; daily_budget: number | null; lifetime_budget: number | null; start_time: string | null; stop_time: string | null; stats: Stats };
 type AdSet = { id: string; name: string; status: string; effective_status: string; optimization_goal: string; daily_budget: number | null; lifetime_budget: number | null; start_time: string | null; end_time: string | null; targeting: { age: string; genders: string; places: string[]; interests: string[]; advantage: boolean } | null; stats: Stats };
 type Ad = { id: string; name: string; status: string; effective_status: string; preview: string | null; image: string | null; title: string | null; body: string | null; cta: string | null; link: string | null; video: boolean; stats: Stats };
 type AmachiaCamp = { campaign: string; visitors: number; visits: number; carts: number; orders: number; revenue: number };
-type Amachia = { totals: { visitors: number; visits: number; carts: number; orders: number; revenue: number }; campaigns: AmachiaCamp[]; sent: Record<string, number>; last_sent_at: string | null; last_error: string | null };
+type Amachia = { totals: { visitors: number; visits: number; carts: number; orders: number; revenue: number; commission?: number }; commission_rate?: number; margin_pct?: number | null; campaigns: AmachiaCamp[]; sent: Record<string, number>; last_sent_at: string | null; last_error: string | null };
 
 const RANGES = [
   { id: "today", label: "Aujourd'hui" }, { id: "yesterday", label: "Hier" }, { id: "7d", label: "7 jours" },
@@ -87,7 +87,8 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
 
 /* ───────── page ───────── */
 function AdsManagerPage() {
-  const [range, setRange] = useState<Range>("30d");
+  const [range, setRange] = useState<Range>("today");
+  const [tab, setTab] = useState<"profit" | "details">("profit");
   const [ov, setOv] = useState<Overview | null>(null);
   const [am, setAm] = useState<Amachia | null>(null);
   const [err, setErr] = useState<{ msg: string; notConnected?: boolean } | null>(null);
@@ -175,6 +176,19 @@ function AdsManagerPage() {
 
       {err && <p className="mb-5 rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 text-sm">{err.msg}</p>}
 
+      {/* onglets : la rentabilité d'abord, le détail ensuite */}
+      <div className="flex gap-1 mb-5 border-b border-border">
+        {([["profit", "Suis-je rentable ?"], ["details", "Campagnes en détail"]] as const).map(([id, label]) => (
+          <button key={id} onClick={() => { setTab(id); if (id === "profit") setPath({}); }}
+            className={`px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px transition ${tab === id ? "border-[#FF6800] text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{label}</button>
+        ))}
+      </div>
+
+      {tab === "profit" ? (
+        <ProfitView ov={ov} am={am} campaigns={level === "campaigns" ? (rows as Campaign[] | null) : null} rangeLabel={RANGES.find((r) => r.id === range)!.label}
+          onSaved={() => void loadAmachia()} onOpenCampaign={(c) => { setTab("details"); setPath({ campaign: c }); }} />
+      ) : (<>
+
       {/* fil d'Ariane */}
       <nav className="flex flex-wrap items-center gap-1 text-sm mb-4">
         <button onClick={() => setPath({})} className={level === "campaigns" ? "font-bold" : "text-primary hover:underline"}>Toutes les campagnes</button>
@@ -213,6 +227,7 @@ function AdsManagerPage() {
       </div>
 
       <UrlHelp />
+      </>)}
     </DashboardLayout>
   );
 }
@@ -461,6 +476,181 @@ function UrlHelp() {
         <code className="text-xs break-all flex-1">{params}</code>
         <button onClick={() => { void navigator.clipboard.writeText(params); toast.success("Copié"); }} className="shrink-0 p-2 rounded-lg hover:bg-background" aria-label="Copier"><Copy size={15} /></button>
       </div>
+    </div>
+  );
+}
+
+/* ───────── onglet « Suis-je rentable ? » : la réponse en un coup d'œil, en francs CFA ───────── */
+function ProfitView({ ov, am, campaigns, rangeLabel, onSaved, onOpenCampaign }: {
+  ov: Overview | null; am: Amachia | null; campaigns: Campaign[] | null; rangeLabel: string; onSaved: () => void; onOpenCampaign: (c: Campaign) => void;
+}) {
+  const [editMargin, setEditMargin] = useState(false);
+  const [keep, setKeep] = useState("");
+  if (!ov || !am) return <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-28 animate-pulse rounded-2xl bg-secondary" />)}</div>;
+
+  const fx = ov.fx_to_xaf ?? (ov.account.currency === "XAF" ? 1 : 0);
+  const spend = ov.totals.spend * fx;
+  const sales = am.totals.revenue;
+  const orders = am.totals.orders;
+  const commission = am.totals.commission ?? Math.round(sales * (am.commission_rate ?? 10) / 100);
+  const cRate = (am.commission_rate ?? 10) / 100;
+  const margin = am.margin_pct;
+  const m = margin != null ? margin / 100 : null;
+  const goods = m != null ? Math.round(sales * (1 - m)) : null;
+  const profit = goods != null ? sales - commission - goods - spend : null;
+  const breakEven = m != null && m - cRate > 0 ? 1 / (m - cRate) : null; // ventes nécessaires pour 1 FCFA de pub
+  const per1000 = spend > 0 ? (sales / spend) * 1000 : null;
+  const costPerOrder = orders > 0 && spend > 0 ? spend / orders : null;
+  const early = spend > 0 && spend < 3000 && orders === 0;
+
+  async function saveMargin() {
+    const v = Number(keep.replace(/\s/g, ""));
+    if (!(v >= 0 && v <= 10000)) return toast.error("Indiquez un montant entre 0 et 10 000 FCFA.");
+    const { error } = await (supabase as any).rpc("seller_set_ad_margin", { _pct: v / 100 });
+    if (error) return toast.error("Enregistrement impossible.");
+    toast.success("Marge enregistrée"); setEditMargin(false); onSaved();
+  }
+
+  // verdict
+  type V = { tone: "good" | "bad" | "wait" | "none"; title: string; text: string };
+  let v: V;
+  if (spend === 0 && sales === 0) v = { tone: "none", title: "Aucune publicité n'a tourné", text: `Aucune dépense publicitaire et aucune vente venue de Facebook (${rangeLabel.toLowerCase()}). Activez une campagne pour commencer à mesurer.` };
+  else if (spend === 0) v = { tone: "good", title: "Ventes gratuites depuis Facebook", text: `Sans dépenser en publicité, Facebook vous a apporté ${orders} commande${orders > 1 ? "s" : ""} pour ${fcfa(sales)}.` };
+  else if (profit == null) v = { tone: "wait", title: "Indiquez votre marge pour avoir la réponse", text: "Amachia connaît vos ventes, la commission et vos dépenses publicitaires. Il manque seulement ce que vous coûtent vos produits (une seule question, ci-dessous)." };
+  else if (early) v = { tone: "wait", title: "Encore trop tôt pour juger", text: `Vous avez dépensé ${fcfa(spend)} pour l'instant. Une publicité a besoin de 2 à 3 jours et d'un peu de budget pour trouver ses acheteurs : regardez à nouveau sur « 7 jours ».` };
+  else if (profit > 0) v = { tone: "good", title: "Oui, vos publicités sont rentables", text: `Vous gagnez ${fcfa(profit)} (${rangeLabel.toLowerCase()}), une fois payés la publicité, vos produits et la commission Amachia.` };
+  else v = { tone: "bad", title: orders === 0 ? "Pas encore rentable : aucune vente pour l'instant" : "Pas encore rentable", text: `Pour l'instant vous perdez ${fcfa(-profit)} (${rangeLabel.toLowerCase()}) : vos publicités coûtent plus que ce qu'elles vous font gagner.` };
+  const toneCls = { good: "border-emerald-500/40 bg-emerald-500/10", bad: "border-red-500/40 bg-red-500/10", wait: "border-amber-500/40 bg-amber-500/10", none: "border-border bg-card" }[v.tone];
+  const icon = { good: "✅", bad: "⚠️", wait: "⏳", none: "💤" }[v.tone];
+
+  // conseils simples, déduits des chiffres
+  const t = ov.totals, tips: string[] = [];
+  if (!ov.pixel) tips.push("Aucun pixel n'est relié : choisissez-en un dans Applications, sinon Facebook ne sait pas qui achète et ne peut pas trouver d'acheteurs.");
+  if (t.impressions > 1000 && t.ctr < 1) tips.push(`Peu de personnes cliquent (${pct(t.ctr)} des personnes qui voient la publicité). Changez la photo ou le texte : montrez le produit en grand, le prix et un avantage clair.`);
+  if (t.link_clicks >= 20 && am.totals.carts === 0) tips.push("Des personnes cliquent mais n'ajoutent rien au panier : vérifiez la page produit (photos, description, prix, frais de livraison).");
+  if (am.totals.carts > 0 && orders === 0) tips.push(`${am.totals.carts} ajout${am.totals.carts > 1 ? "s" : ""} au panier mais aucune commande : le prix total ou la livraison freinent peut-être. Un petit coupon de réduction peut aider.`);
+  if (t.frequency > 3) tips.push(`Les mêmes personnes voient votre publicité ${t.frequency.toFixed(1).replace(".", ",")} fois en moyenne : elles s'en lassent. Changez le visuel ou élargissez la cible.`);
+  if (v.tone === "good" && spend > 0) tips.push("C'est rentable : augmentez le budget petit à petit (environ +20 % tous les 3 jours) pour vendre plus sans casser les résultats.");
+  if (v.tone === "bad" && orders > 0 && breakEven) tips.push("Gardez les campagnes en vert ci-dessous et mettez en pause celles en rouge : le budget ira là où ça vend.");
+  if (v.tone === "bad" && orders === 0 && spend >= 5000) tips.push("Aucune vente malgré la dépense : mettez la campagne en pause et revoyez le produit mis en avant, le prix ou le visuel avant de relancer.");
+  if (!tips.length && spend > 0) tips.push("Continuez ainsi et revenez demain : les chiffres deviennent fiables après quelques jours.");
+
+  // campagnes : rentable ou non, en FCFA
+  const byCampaign = (campaigns ?? []).filter((c) => c.stats.spend > 0 || c.stats.purchases > 0).map((c) => {
+    const a = am.campaigns.find((x) => x.campaign === c.id || x.campaign.trim().toLowerCase() === c.name.trim().toLowerCase());
+    const cSales = a ? a.revenue : c.stats.purchase_value * fx;
+    const cSpend = c.stats.spend * fx;
+    const cProfit = m != null ? cSales * (m - cRate) - cSpend : null;
+    return { c, cSales, cSpend, cProfit, cOrders: a ? a.orders : c.stats.purchases };
+  }).sort((x, y) => (y.cProfit ?? y.cSales - y.cSpend) - (x.cProfit ?? x.cSales - x.cSpend));
+
+  const steps: [string, number | null, string][] = [
+    ["Ventes venues de Facebook", sales, "text-foreground"],
+    ["Commission Amachia", -commission, "text-muted-foreground"],
+    ["Coût de vos produits", goods != null ? -goods : null, "text-muted-foreground"],
+    ["Publicité Facebook", -spend, "text-muted-foreground"],
+  ];
+
+  return (
+    <div className="space-y-5">
+      {/* verdict */}
+      <div className={`rounded-2xl border-2 p-5 sm:p-6 ${toneCls}`}>
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{rangeLabel}</p>
+        <div className="mt-1 flex items-start gap-3">
+          <span className="text-3xl leading-none" aria-hidden>{icon}</span>
+          <div className="min-w-0">
+            <h2 className="text-xl sm:text-2xl font-extrabold">{v.title}</h2>
+            <p className="mt-1 text-sm sm:text-base">{v.text}</p>
+          </div>
+        </div>
+        {profit != null && spend > 0 && (
+          <p className={`mt-4 text-3xl sm:text-4xl font-extrabold tabular-nums ${profit >= 0 ? "text-emerald-500" : "text-red-500"}`}>{profit >= 0 ? "+" : "−"}{fcfa(Math.abs(profit))}</p>
+        )}
+        {fx === 0 && <p className="mt-2 text-xs text-amber-500">La devise de votre compte publicitaire ({ov.account.currency}) n'a pas pu être convertie en FCFA : le calcul est approximatif.</p>}
+      </div>
+
+      {/* le calcul, ligne par ligne */}
+      <div className="bg-card border border-border rounded-2xl p-5 sm:p-6">
+        <h3 className="font-bold mb-3">Le calcul, en clair</h3>
+        <div className="divide-y divide-border text-sm">
+          {steps.map(([label, val, cls]) => (
+            <div key={label} className="flex items-center justify-between py-2.5 gap-3">
+              <span>{label}</span>
+              <span className={`font-semibold tabular-nums ${cls}`}>{val == null ? "à indiquer ↓" : `${val < 0 ? "− " : ""}${fcfa(Math.abs(val))}`}</span>
+            </div>
+          ))}
+          <div className="flex items-center justify-between py-3 gap-3 text-base">
+            <span className="font-bold">Ce qu'il vous reste</span>
+            <span className={`font-extrabold tabular-nums ${profit == null ? "text-muted-foreground" : profit >= 0 ? "text-emerald-500" : "text-red-500"}`}>{profit == null ? "—" : `${profit < 0 ? "− " : ""}${fcfa(Math.abs(profit))}`}</span>
+          </div>
+        </div>
+        <p className="mt-2 text-[11px] text-muted-foreground">Ventes : commandes Amachia non annulées de clients arrivés depuis Facebook ou Instagram (publicités et publications). Publicité : dépenses réelles de votre compte {ov.account.name}{ov.account.currency !== "XAF" && fx > 0 ? `, converties de ${ov.account.currency} en FCFA` : ""}.</p>
+      </div>
+
+      {/* marge du vendeur */}
+      {(margin == null || editMargin) ? (
+        <div className="bg-card border-2 border-[#FF6800]/50 rounded-2xl p-5 sm:p-6">
+          <h3 className="font-bold">Une seule question pour calculer votre bénéfice</h3>
+          <p className="text-sm text-muted-foreground mt-1">Quand vous vendez un produit <b>10 000 FCFA</b>, combien vous reste-t-il <b>après avoir payé la marchandise</b> (achat, transport) ? Une moyenne suffit.</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <input inputMode="numeric" value={keep} onChange={(e) => setKeep(e.target.value.replace(/[^\d\s]/g, ""))} placeholder="Ex. 3 000" className="w-40 bg-background border border-border rounded-full px-4 py-2.5 text-sm" />
+            <span className="text-sm text-muted-foreground">FCFA sur 10 000</span>
+            <button onClick={() => void saveMargin()} className="px-5 py-2.5 rounded-full bg-gradient-primary text-black text-sm font-semibold">Enregistrer</button>
+            {editMargin && <button onClick={() => setEditMargin(false)} className="px-4 py-2.5 rounded-full bg-secondary text-sm font-semibold">Annuler</button>}
+          </div>
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">Votre marge : il vous reste <b className="text-foreground">{fcfa((margin ?? 0) * 100)}</b> sur 10 000 FCFA vendus, avant commission. <button onClick={() => { setKeep(String(Math.round((margin ?? 0) * 100))); setEditMargin(true); }} className="text-primary hover:underline">Modifier</button></p>
+      )}
+
+      {/* repères simples */}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl border border-border bg-card p-4">
+          <p className="text-xs text-muted-foreground">Pour 1 000 FCFA de publicité, vous avez vendu</p>
+          <p className="mt-1 text-xl font-extrabold tabular-nums">{per1000 != null ? fcfa(per1000) : "—"}</p>
+          {breakEven && <p className={`mt-1 text-xs ${per1000 != null && per1000 >= breakEven * 1000 ? "text-emerald-500" : "text-muted-foreground"}`}>Il faut au moins {fcfa(breakEven * 1000)} pour gagner de l'argent</p>}
+        </div>
+        <div className="rounded-2xl border border-border bg-card p-4">
+          <p className="text-xs text-muted-foreground">Une commande vous coûte en publicité</p>
+          <p className="mt-1 text-xl font-extrabold tabular-nums">{costPerOrder != null ? fcfa(costPerOrder) : "—"}</p>
+          {costPerOrder != null && orders > 0 && m != null && <p className="mt-1 text-xs text-muted-foreground">Vous gagnez en moyenne {fcfa((sales / orders) * (m - cRate))} par commande avant publicité</p>}
+        </div>
+        <div className="rounded-2xl border border-border bg-card p-4">
+          <p className="text-xs text-muted-foreground">Commandes venues de Facebook</p>
+          <p className="mt-1 text-xl font-extrabold tabular-nums">{n(orders)}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{n(am.totals.visitors)} visiteurs · {n(am.totals.carts)} ajouts au panier</p>
+        </div>
+      </div>
+
+      {/* conseils */}
+      {tips.length > 0 && (
+        <div className="bg-card border border-border rounded-2xl p-5 sm:p-6">
+          <h3 className="font-bold mb-3">Que faire maintenant ?</h3>
+          <ul className="space-y-2 text-sm">{tips.slice(0, 4).map((x) => <li key={x} className="flex gap-2"><span className="text-[#FF6800] font-bold">→</span><span>{x}</span></li>)}</ul>
+        </div>
+      )}
+
+      {/* campagnes en vert / rouge */}
+      {byCampaign.length > 0 && (
+        <div className="bg-card border border-border rounded-2xl p-5 sm:p-6">
+          <h3 className="font-bold mb-1">Campagne par campagne</h3>
+          <p className="text-xs text-muted-foreground mb-3">Cliquez sur une campagne pour la voir en détail, la mettre en pause ou changer son budget.</p>
+          <div className="space-y-2">
+            {byCampaign.map(({ c, cSales, cSpend, cProfit, cOrders }) => {
+              const good = cProfit != null ? cProfit > 0 : cSales > cSpend;
+              const none = cOrders === 0;
+              return (
+                <button key={c.id} onClick={() => onOpenCampaign(c)} className="w-full text-left rounded-xl border border-border p-3 hover:border-primary transition flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${none ? "bg-secondary text-muted-foreground" : good ? "bg-emerald-500/15 text-emerald-500" : "bg-red-500/15 text-red-500"}`}>{none ? "Aucune vente" : good ? "Rentable" : "Pas rentable"}</span>
+                  <span className="font-semibold flex-1 min-w-[160px] truncate">{c.name}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">Pub {fcfa(cSpend)} · Ventes {fcfa(cSales)} · {cOrders} cmd</span>
+                  {cProfit != null && <span className={`text-sm font-bold tabular-nums ${cProfit >= 0 ? "text-emerald-500" : "text-red-500"}`}>{cProfit >= 0 ? "+" : "−"}{fcfa(Math.abs(cProfit))}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

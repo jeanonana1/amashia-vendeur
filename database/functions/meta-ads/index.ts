@@ -17,6 +17,21 @@ const RANGES: Record<string, string> = { today: "today", yesterday: "yesterday",
 const ZERO_DEC = new Set(["CLP", "COP", "CRC", "HUF", "ISK", "IDR", "JPY", "KRW", "PYG", "TWD", "VND", "XAF", "XOF"]);
 const METRICS = "spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,cpc,cpm,actions,action_values";
 
+// taux de conversion vers le franc CFA (XAF) : fixe pour l'euro et le XOF, du jour pour les autres devises
+const fxCache = new Map<string, { at: number; rate: number }>();
+async function toXaf(cur: string): Promise<number> {
+  if (cur === "XAF" || cur === "XOF") return 1;
+  if (cur === "EUR") return 655.957;
+  const c = fxCache.get(cur);
+  if (c && Date.now() - c.at < 6 * 3600_000) return c.rate;
+  try {
+    const d = await (await fetch(`https://open.er-api.com/v6/latest/${cur}`)).json();
+    const rate = Number(d?.rates?.XAF);
+    if (rate > 0) { fxCache.set(cur, { at: Date.now(), rate }); return rate; }
+  } catch { /* taux indisponible */ }
+  return cur === "USD" ? 600 : 0;
+}
+
 async function graph(method: "GET" | "POST", path: string, token: string, params: Record<string, string> = {}) {
   const q = new URLSearchParams({ ...params, access_token: token });
   const r = method === "GET" ? await fetch(`${FB}${path}${path.includes("?") ? "&" : "?"}${q}`) : await fetch(`${FB}${path}`, { method, body: q });
@@ -87,7 +102,9 @@ Deno.serve(async (req) => {
           graph("GET", `/${act}/insights?date_preset=${RANGES[range] ?? "last_30d"}&fields=${METRICS}`, tk),
           graph("GET", `/${act}/insights?date_preset=${RANGES[range] ?? "last_30d"}&time_increment=1&limit=400&fields=spend,impressions,reach,clicks,actions,action_values`, tk),
         ]);
+        const fx = await toXaf(a.currency);
         return json({
+          fx_to_xaf: fx,
           account: { id: act, name: a.name, currency: a.currency, status: a.account_status, timezone: a.timezone_name, amount_spent: budgetOut(a.amount_spent, a.currency), balance: budgetOut(a.balance, a.currency) },
           pixel: conn.pixel_id ? { id: conn.pixel_id, name: conn.pixel_name } : null,
           totals: norm(tot.data?.[0]),

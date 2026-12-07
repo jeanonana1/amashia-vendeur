@@ -29,8 +29,9 @@ export function AmashiaLogo({ variant = "dark", size, ink, className = "", style
         am
         <span style={{ position: "relative", display: "inline-block" }}>
           a
-          <svg viewBox="0 0 100 30" style={{ position: "absolute", left: ".01em", width: "100%", height: ".16em", top: "1em", overflow: "visible" }}>
-            <path d="M8 6 Q50 34 92 6" fill="none" stroke={ORANGE} strokeWidth="9" strokeLinecap="round" />
+          {/* sourire officiel, calé exactement sur la largeur visible du « a » : aucun débordement */}
+          <svg viewBox="0 0 78 22" preserveAspectRatio="none" style={{ position: "absolute", left: ".035em", width: ".453em", height: ".128em", top: "1.016em", overflow: "visible" }}>
+            <path d="M1.2 3.2 Q39 11.5 76.8 1.2 Q78 1 77.6 2.4 Q66 21 39 21 Q12 21 0.4 4.6 Q0 3.4 1.2 3.2 Z" fill={ORANGE} />
           </svg>
         </span>
         chia

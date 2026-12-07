@@ -118,6 +118,7 @@ function AppsPage() {
           );
         })}
         <CatalogCard fbConnected={conns.facebook?.status === "connected"} loadingFb={loading} />
+        <ConversionsCard fbConnected={conns.facebook?.status === "connected"} hasPixel={!!conns.facebook?.pixel_id} loadingFb={loading} />
       </div>
 
       <div className="bg-card border border-border rounded-2xl p-6">
@@ -261,6 +262,79 @@ function CatalogCard({ fbConnected, loadingFb }: { fbConnected: boolean; loading
             ))}
           </div>
         </Modal>
+      )}
+    </div>
+  );
+}
+
+/**
+ * API Conversions de Meta : Amachia envoie depuis ses serveurs, en temps réel, au pixel du vendeur
+ * les vues de produit, ajouts au panier, paiements commencés et achats (fonction « meta-capi »).
+ * Rien à configurer : actif dès que Facebook Ads est connecté avec un pixel.
+ */
+function ConversionsCard({ fbConnected, hasPixel, loadingFb }: { fbConnected: boolean; hasPixel: boolean; loadingFb: boolean }) {
+  const [info, setInfo] = useState<{ sent: Record<string, number>; last_sent_at: string | null; last_error: string | null } | null>(null);
+  const [code, setCode] = useState("");
+  const [testing, setTesting] = useState(false);
+  const load = async () => {
+    const { data } = await (supabase as any).rpc("seller_fb_amachia", { _since: new Date(Date.now() - 7 * 86400_000).toISOString() });
+    setInfo(data ?? { sent: {}, last_sent_at: null, last_error: null });
+  };
+  useEffect(() => { if (!loadingFb && fbConnected) void load(); }, [loadingFb, fbConnected]);
+  async function test() {
+    const c = code.trim().toUpperCase();
+    if (!/^TEST\w{1,20}$/.test(c)) return toast.error("Collez le code de test affiché par Facebook (il commence par TEST).");
+    setTesting(true);
+    const { data: u } = await supabase.auth.getUser();
+    const { data: shop } = await (supabase as any).from("sellers").select("id").eq("owner_id", u.user?.id ?? "").maybeSingle();
+    const { data: prod } = shop ? await (supabase as any).from("products").select("id").eq("seller_id", shop.id).eq("is_published", true).limit(1).maybeSingle() : { data: null };
+    if (!prod) { setTesting(false); return toast.error("Publiez d'abord au moins un produit."); }
+    const { data } = await supabase.functions.invoke("meta-capi", { body: { event: "ViewContent", product_id: prod.id, url: "https://amachia.com/", visitor: "test-vendeur", test_event_code: c } });
+    setTesting(false);
+    if ((data as { ok?: boolean })?.ok) toast.success("Événement envoyé : il apparaît dans « Tester les événements » sur Facebook d'ici une minute.");
+    else toast.error("Facebook a refusé l'envoi : vérifiez le pixel choisi ou reconnectez votre compte.");
+    void load();
+  }
+  const sent = info?.sent ?? {};
+  const total = Object.values(sent).reduce((a, b) => a + b, 0);
+  const active = fbConnected && hasPixel;
+  const expired = !!info?.last_error && /expired|session|token|190/i.test(info.last_error);
+  const L: [string, string][] = [["Vues de produit", "ViewContent"], ["Ajouts au panier", "AddToCart"], ["Paiements commencés", "InitiateCheckout"], ["Achats", "Purchase"]];
+  return (
+    <div className="bg-card border border-border rounded-2xl p-6 md:col-span-2">
+      <div className="flex items-start gap-4 mb-4">
+        <div className="w-14 h-14 rounded-2xl bg-[#1877F2] grid place-items-center text-white font-extrabold text-lg">⇄</div>
+        <div className="flex-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h3 className="font-bold text-lg">API Conversions (Meta)</h3>
+            {loadingFb ? null : active && !expired
+              ? <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-xs font-semibold flex items-center gap-1"><Check size={10} /> Active automatiquement</span>
+              : <span className="px-2 py-0.5 rounded-full bg-secondary text-muted-foreground text-xs font-semibold">Inactive</span>}
+          </div>
+          <p className="text-sm text-muted-foreground mt-1">Amachia envoie directement à votre pixel, depuis ses serveurs et en temps réel, chaque vue de produit, ajout au panier, paiement commencé et achat. Facebook mesure ainsi vos vraies ventes et montre vos publicités aux bons acheteurs. Rien à installer.</p>
+        </div>
+      </div>
+      {loadingFb ? <div className="h-11 animate-pulse rounded-full bg-secondary" /> : !fbConnected ? (
+        <p className="text-xs text-muted-foreground bg-secondary rounded-xl p-3">Connectez votre compte Facebook Ads : l'API Conversions s'active toute seule.</p>
+      ) : !hasPixel ? (
+        <p className="text-xs text-muted-foreground bg-secondary rounded-xl p-3">Aucun pixel choisi. Cliquez sur « Changer de compte » dans la carte Facebook Ads et choisissez un compte qui possède un pixel (créez-en un gratuitement dans le Gestionnaire d'événements de Facebook).</p>
+      ) : (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {L.map(([l, k]) => <div key={k} className="rounded-xl bg-secondary/60 p-2.5"><p className="text-[11px] text-muted-foreground leading-tight">{l} (7 jours)</p><p className="mt-1 font-bold tabular-nums">{info ? (sent[k] ?? 0).toLocaleString("fr-FR") : "…"}</p></div>)}
+          </div>
+          <p className="text-xs text-muted-foreground">{info?.last_sent_at ? `Dernier envoi reçu par Facebook : ${new Date(info.last_sent_at).toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}` : total === 0 ? "Aucun envoi pour le moment : ils commencent dès qu'un client (ayant accepté les cookies marketing) consulte vos produits." : ""}</p>
+          {info?.last_error && <p className="text-xs text-amber-500">{expired ? "Votre connexion Facebook a expiré : cliquez sur « Changer de compte » dans la carte Facebook Ads pour la renouveler." : `Dernière erreur Facebook : ${info.last_error}`}</p>}
+          <div className="rounded-xl border border-border p-3">
+            <p className="text-sm font-semibold mb-1">Vérifier la réception</p>
+            <p className="text-xs text-muted-foreground mb-2">Dans le Gestionnaire d'événements Facebook, ouvrez votre pixel, onglet « Tester les événements », copiez le code (TEST…) et collez-le ici.</p>
+            <div className="flex flex-wrap gap-2">
+              <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="TEST12345" className="flex-1 min-w-[140px] bg-background border border-border rounded-full px-4 py-2 text-sm" />
+              <button disabled={testing} onClick={() => void test()} className="px-4 py-2 rounded-full bg-gradient-primary text-black text-sm font-semibold disabled:opacity-60">{testing ? "Envoi…" : "Envoyer un test"}</button>
+              <a href="https://business.facebook.com/events_manager2" target="_blank" rel="noreferrer" className="px-4 py-2 rounded-full bg-secondary text-sm font-semibold">Gestionnaire d'événements</a>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -45,7 +45,8 @@ async function send(sellerId: string, event: string, data: Record<string, unknow
   const r = await fetch(`${FB}/${px.pixel}/events`, { method: "POST", body: new URLSearchParams(params) });
   const d = await r.json().catch(() => ({}));
   const ok = !d.error;
-  await db.from("meta_capi_events").insert({ seller_id: sellerId, event, value_fcfa: value, ok, error: ok ? null : String(d.error?.message ?? "erreur").slice(0, 300) });
+  // les envois de test (code TEST…) ne sont pas comptés dans les statistiques du vendeur
+  if (!testCode) await db.from("meta_capi_events").insert({ seller_id: sellerId, event, value_fcfa: value, ok, error: ok ? null : String(d.error?.message ?? "erreur").slice(0, 300) });
   return ok;
 }
 

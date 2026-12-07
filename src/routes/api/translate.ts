@@ -29,8 +29,9 @@ export const Route = createFileRoute("/api/translate")({
       }
       if (!process.env.ANTHROPIC_API_KEY) return Response.json({ t: q }, { status: 503, headers: cors(origin) });
       try {
-        const { translateMany } = await import("@/lib/translate.server");
-        return Response.json({ t: await translateMany(q) }, { headers: { ...cors(origin), "Cache-Control": "no-store" } });
+        const mod = await import("@/lib/translate.server");
+        const t = await mod.translateMany(q);
+        return Response.json({ t, ...(mod.lastError ? { e: mod.lastError } : {}) }, { headers: { ...cors(origin), "Cache-Control": "no-store" } });
       } catch {
         return Response.json({ t: q }, { status: 502, headers: { ...cors(origin), "Cache-Control": "no-store" } });
       }

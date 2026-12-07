@@ -50,12 +50,15 @@ async function translateChunk(client: Anthropic, texts: string[]): Promise<strin
     messages: [{ role: "user", content: JSON.stringify(texts.map((t, i) => ({ i, text: t }))) }],
   });
   const out = [...texts];
-  if (res.stop_reason === "refusal" || !res.parsed_output) return out;
+  // refus ou réponse illisible : échec (jamais gardé en cache, sinon le texte resterait en français pour toujours)
+  if (res.stop_reason === "refusal" || !res.parsed_output) throw new Error(`no_translation:${res.stop_reason}`);
   for (const r of res.parsed_output.translations) if (r.i >= 0 && r.i < texts.length && r.t.trim()) out[r.i] = r.t;
   return out;
 }
 
 const memory = new Map<string, string>();
+/** Dernière erreur du traducteur (diagnostic, sans données personnelles). */
+export let lastError = "";
 async function sharedCache() {
   try {
     const { getCache } = await import("@vercel/functions");
@@ -79,7 +82,11 @@ export async function translateMany(texts: string[]): Promise<string[]> {
     // petits lots traduits en parallèle : réponse plus rapide qu'un gros appel
     const chunks: string[][] = [];
     for (let i = 0; i < missing.length; i += 15) chunks.push(missing.slice(i, i + 15));
-    const done = await Promise.all(chunks.map((c) => translateChunk(client, c).then((t) => ({ ok: true, t }), () => ({ ok: false, t: c }))));
+    const done = await Promise.all(chunks.map((c) => translateChunk(client, c).then((t) => ({ ok: true, t }), (e: unknown) => {
+      lastError = String((e as Error)?.message ?? e).slice(0, 300);
+      console.error("[translate] lot en échec :", lastError);
+      return { ok: false, t: c };
+    })));
     const map = new Map<string, string>();
     const toStore: [string, string][] = [];
     chunks.forEach((c, ci) => c.forEach((src, j) => {

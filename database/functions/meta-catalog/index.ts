@@ -166,7 +166,10 @@ Deno.serve(async (req) => {
       if (!cat.feed_id || !cat.catalog_id) return json({ error: "Activez d'abord le catalogue." }, 400);
       if (body.action === "sync") {
         await graph("POST", `/${cat.feed_id}/uploads`, tk, { url: feedUrl });
-        await save({ status: "active", last_upload_at: new Date().toISOString(), last_error: null });
+        // relie aussi le pixel actuellement choisi (utile après un changement de pixel)
+        let pixelLinked = cat.pixel_linked;
+        if (conn.pixel_id) { try { await graph("POST", `/${cat.catalog_id}/external_event_sources`, tk, { external_event_sources: JSON.stringify([conn.pixel_id]) }); pixelLinked = true; } catch { /* pixel d'un autre portefeuille */ } }
+        await save({ status: "active", pixel_linked: pixelLinked, last_upload_at: new Date().toISOString(), last_error: null });
         return json({ ok: true });
       }
       if (body.action === "stats") {

@@ -56,7 +56,7 @@ export function KycRejectedGate() {
             className="flex w-full items-center justify-center gap-2 rounded-full bg-primary py-4 text-base font-bold text-black shadow-lg">
             <RefreshCw size={18} /> Corriger et renvoyer mon dossier
           </button>
-          <button type="button" onClick={async () => { if (!(await askConfirm({ title: "Voulez-vous vraiment vous déconnecter ?", confirmLabel: "Me déconnecter", cancelLabel: "Annuler", danger: true }))) return; await supabase.auth.signOut(); navigate({ to: "/connexion" as never, replace: true }); }}
+          <button type="button" onClick={async () => { if (!(await askConfirm({ title: "Voulez-vous vraiment vous déconnecter ?", confirmLabel: "Me déconnecter", cancelLabel: "Annuler", danger: false }))) return; await supabase.auth.signOut(); navigate({ to: "/connexion" as never, replace: true }); }}
             className="w-full text-center text-sm text-muted-foreground underline">Me déconnecter</button>
         </div>
       </div>

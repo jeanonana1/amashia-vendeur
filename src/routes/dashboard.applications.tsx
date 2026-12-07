@@ -77,7 +77,7 @@ function AppsPage() {
   }
 
   return (
-    <DashboardLayout title="Applications" subtitle="Connectez vos comptes publicitaires en quelques clics">
+    <DashboardLayout title="Applications" subtitle="Connectez vos comptes publicitaires et votre catalogue en quelques clics">
       <div className="grid md:grid-cols-2 gap-5 mb-8">
         {APPS.map((a) => {
           const c = conns[a.id];
@@ -117,6 +117,7 @@ function AppsPage() {
             </div>
           );
         })}
+        <CatalogCard fbConnected={conns.facebook?.status === "connected"} loadingFb={loading} />
       </div>
 
       <div className="bg-card border border-border rounded-2xl p-6">
@@ -159,6 +160,107 @@ function AppsPage() {
           onDone={async () => { setPicking(null); const c = await load(); if (c[picking]?.status === "connected") void loadCampaigns(picking); }} />
       )}
     </DashboardLayout>
+  );
+}
+
+type CatalogInfo = { status: "off" | "active" | "error"; business_name: string | null; catalog_id: string | null; catalog_name: string | null; pixel_linked: boolean; last_upload_at: string | null; last_error: string | null; products: number };
+type CatalogStats = { product_count: number; last_upload: { end_time?: string; num_detected_items?: number; num_invalid_items?: number } | null };
+
+async function catalogCall(body: Record<string, unknown>) {
+  const { data, error } = await supabase.functions.invoke("meta-catalog", { body });
+  let d = data as Record<string, any> | null;
+  if (error && !d) { try { d = await (error as { context?: Response }).context?.json(); } catch { d = null; } }
+  return d ?? { error: "Service indisponible pour le moment." };
+}
+
+/**
+ * Catalogue Facebook / Instagram : les produits publiés du vendeur sont envoyés dans son catalogue Meta
+ * et mis à jour chaque jour automatiquement (prix, stock, photos), pour les publicités dynamiques et la boutique Instagram.
+ */
+function CatalogCard({ fbConnected, loadingFb }: { fbConnected: boolean; loadingFb: boolean }) {
+  const [info, setInfo] = useState<CatalogInfo | null>(null);
+  const [stats, setStats] = useState<CatalogStats | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [choose, setChoose] = useState<{ id: string; name: string }[] | null>(null);
+
+  async function load() {
+    const { data } = await (supabase as any).rpc("seller_meta_catalog");
+    const i = data as CatalogInfo | null;
+    setInfo(i);
+    if (i?.status === "active" && fbConnected) {
+      const d = await catalogCall({ action: "stats" });
+      if (!d.error) setStats(d as CatalogStats);
+    }
+  }
+  useEffect(() => { if (!loadingFb) void load(); }, [loadingFb, fbConnected]);
+
+  async function run(action: string, extra: Record<string, unknown> = {}) {
+    setBusy(action);
+    const d = await catalogCall({ action, ...extra });
+    setBusy(null);
+    if (d.choose) { setChoose(d.choose); return; }
+    if (d.error) { toast.error(d.error); void load(); return; }
+    setChoose(null);
+    if (action === "setup") toast.success(d.pixel_linked ? "Catalogue créé et relié à votre pixel. Facebook importe vos produits (quelques minutes)." : "Catalogue créé. Facebook importe vos produits (quelques minutes).");
+    if (action === "sync") toast.success("Mise à jour envoyée à Facebook.");
+    if (action === "disconnect") toast.success("Synchronisation arrêtée.");
+    void load();
+  }
+  async function stop() {
+    if (!(await askConfirm({ title: "Arrêter la synchronisation ?", message: "Vos produits ne seront plus mis à jour dans Facebook. Le catalogue reste dans votre compte Meta : vous pouvez le supprimer depuis le Gestionnaire de ventes.", danger: true }))) return;
+    void run("disconnect");
+  }
+
+  const active = info?.status === "active" && info.catalog_id;
+  const when = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
+  return (
+    <div className="bg-card border border-border rounded-2xl p-6">
+      <div className="flex items-start gap-4 mb-4">
+        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#1877F2] via-[#C13584] to-[#F77737] grid place-items-center text-white font-extrabold text-lg">▦</div>
+        <div className="flex-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h3 className="font-bold text-lg">Catalogue Facebook & Instagram</h3>
+            {active && <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-xs font-semibold flex items-center gap-1"><Check size={10} /> Actif</span>}
+          </div>
+          <p className="text-sm text-muted-foreground mt-1">Vos produits envoyés automatiquement dans Facebook, mis à jour chaque jour (prix, stock, photos). Pour les publicités dynamiques et la boutique Instagram.</p>
+        </div>
+      </div>
+      {loadingFb || !info ? <div className="h-11 animate-pulse rounded-full bg-secondary" /> : !fbConnected ? (
+        <p className="text-xs text-muted-foreground bg-secondary rounded-xl p-3">Connectez d'abord votre compte Facebook Ads (carte à côté) pour activer le catalogue.</p>
+      ) : active ? (
+        <div className="space-y-2">
+          <div className="text-xs text-muted-foreground bg-secondary rounded-xl p-3 space-y-0.5">
+            <p>Catalogue : <span className="font-semibold text-foreground">{info.catalog_name}</span>{info.business_name ? ` · ${info.business_name}` : ""}</p>
+            <p>Produits dans Facebook : <span className="font-semibold text-foreground">{stats ? stats.product_count : "…"}</span> sur {info.products} produit{info.products > 1 ? "s" : ""} publié{info.products > 1 ? "s" : ""} avec photo</p>
+            {stats?.last_upload?.num_invalid_items ? <p className="text-amber-500">{stats.last_upload.num_invalid_items} produit(s) refusé(s) par Facebook : vérifiez leurs photos et descriptions.</p> : null}
+            <p>Dernière mise à jour : <span className="font-semibold text-foreground">{when(stats?.last_upload?.end_time ?? info.last_upload_at)}</span> · automatique chaque jour</p>
+            <p>Pixel relié : <span className="font-semibold text-foreground">{info.pixel_linked ? "oui" : "non"}</span></p>
+          </div>
+          {info.last_error && <p className="text-xs text-amber-500">{info.last_error}</p>}
+          <div className="flex flex-wrap gap-2">
+            <a href={`https://business.facebook.com/commerce/catalogs/${info.catalog_id}/products`} target="_blank" rel="noreferrer" className="flex-1 py-2.5 rounded-full bg-gradient-primary text-black text-sm font-semibold flex items-center justify-center gap-2"><Eye size={14} /> Voir mon catalogue</a>
+            <button disabled={!!busy} onClick={() => void run("sync")} className="px-4 py-2.5 rounded-full bg-secondary text-sm font-semibold disabled:opacity-60">{busy === "sync" ? "Envoi…" : "Mettre à jour maintenant"}</button>
+            <button disabled={!!busy} onClick={() => void stop()} className="px-4 py-2.5 rounded-full bg-secondary text-sm font-semibold disabled:opacity-60">Arrêter</button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {info.last_error && <p className="mb-2 text-xs text-amber-500">{info.last_error}</p>}
+          <button disabled={!!busy || info.products === 0} onClick={() => void run("setup")} className="w-full py-3 rounded-full bg-gradient-primary text-black font-semibold text-sm disabled:opacity-60">{busy === "setup" ? "Création du catalogue…" : "Activer mon catalogue"}</button>
+          <p className="mt-2 text-center text-[11px] text-muted-foreground">{info.products === 0 ? "Publiez d'abord au moins un produit avec photo." : `${info.products} produit${info.products > 1 ? "s" : ""} seront envoyés. Le catalogue est créé dans votre portefeuille business Facebook.`}</p>
+        </>
+      )}
+      {choose && (
+        <Modal title="Dans quel portefeuille business ?" onClose={() => setChoose(null)}>
+          <p className="text-sm text-muted-foreground">Votre compte Facebook gère plusieurs entreprises. Choisissez celle qui recevra le catalogue (de préférence celle de votre compte publicitaire).</p>
+          <div className="space-y-2 max-h-72 overflow-y-auto">
+            {choose.map((b) => (
+              <button key={b.id} type="button" disabled={!!busy} onClick={() => void run("setup", { business_id: b.id })} className="w-full rounded-xl border border-border px-4 py-3 text-left text-sm font-semibold transition hover:border-primary disabled:opacity-60">{b.name}</button>
+            ))}
+          </div>
+        </Modal>
+      )}
+    </div>
   );
 }
 

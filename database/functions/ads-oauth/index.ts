@@ -113,7 +113,7 @@ Deno.serve(async (req) => {
       const state = `${crypto.randomUUID()}.${origin.includes("vercel.app") ? "v" : "s"}`;
       await db.from("seller_ad_connections").insert({ owner_id: u.user.id, provider, state, status: "pending" });
       const auth_url = provider === "facebook"
-        ? `https://www.facebook.com/v21.0/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(redirectUri("facebook"))}&state=${state}&scope=ads_read,ads_management,business_management`
+        ? `https://www.facebook.com/v21.0/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(redirectUri("facebook"))}&state=${state}&scope=ads_read,ads_management,business_management,catalog_management`
         : `https://business-api.tiktok.com/portal/auth?app_id=${appId}&state=${state}&redirect_uri=${encodeURIComponent(redirectUri("tiktok"))}`;
       return json({ auth_url });
     }

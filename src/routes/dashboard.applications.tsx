@@ -19,7 +19,7 @@ type Campaign = { id: string; name: string; objective: string | null; status: st
 
 const APPS = [
   { id: "facebook" as const, name: "Facebook Ads", color: "bg-[#1877F2]", desc: "Publicités Facebook & Instagram, suivi des ventes avec votre pixel.", manager: (acc: string) => `https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${acc.replace(/^act_/, "")}` },
-  { id: "tiktok" as const, name: "TikTok Ads", color: "bg-black border border-border", desc: "Publicités vidéo TikTok, suivi des ventes avec votre pixel TikTok.", manager: (acc: string) => `https://ads.tiktok.com/i18n/perf/campaign?aadvid=${acc}` },
+  // TikTok Ads retiré pour le moment : TikTok n'ouvre pas la publicité aux entreprises du Cameroun.
 ];
 const label = (p: Provider) => (p === "facebook" ? "Facebook" : "TikTok");
 
@@ -54,7 +54,7 @@ function AppsPage() {
       if (err) toast.error(err);
       if (back && c[back]?.status === "authorized") setPicking(back);
       if (back || err) window.history.replaceState(null, "", window.location.pathname);
-      (["facebook", "tiktok"] as Provider[]).forEach((p) => { if (c[p]?.status === "connected") void loadCampaigns(p); });
+      (["facebook"] as Provider[]).forEach((p) => { if (c[p]?.status === "connected") void loadCampaigns(p); });
     })();
   }, []);
 
@@ -124,11 +124,11 @@ function AppsPage() {
           <h3 className="font-bold flex items-center gap-2"><Target size={18} /> Campagnes publicitaires</h3>
           <span className="text-xs text-muted-foreground">30 derniers jours · données réelles de vos comptes</span>
         </div>
-        {(["facebook", "tiktok"] as Provider[]).every((p) => conns[p]?.status !== "connected") ? (
+        {(["facebook"] as Provider[]).every((p) => conns[p]?.status !== "connected") ? (
           <div className="py-12 text-center text-muted-foreground text-sm">Connectez un compte publicitaire pour voir vos campagnes ici.</div>
         ) : (
           <div className="space-y-3">
-            {(["facebook", "tiktok"] as Provider[]).filter((p) => conns[p]?.status === "connected").map((p) => {
+            {(["facebook"] as Provider[]).filter((p) => conns[p]?.status === "connected").map((p) => {
               const list = campaigns[p];
               if (list === undefined) return <div key={p} className="h-16 animate-pulse rounded-xl bg-secondary" />;
               if (list === "error") return <p key={p} className="text-sm text-muted-foreground">{label(p)} : campagnes indisponibles pour le moment.</p>;

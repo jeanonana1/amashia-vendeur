@@ -101,21 +101,22 @@ function ReturnsPage() {
         ) : shown.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">{list.length === 0 ? "Aucune demande de retour. Les clients peuvent retourner un article dans les 15 jours après sa livraison." : "Aucun retour dans cette catégorie."}</p>
         ) : (
-          <div className="space-y-2">
-            {shown.map((r) => (
-              <button key={r.id} onClick={() => setOpen(r)} className="flex w-full items-center gap-3 rounded-xl border border-border p-3 text-left transition hover:border-primary/50">
-                <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-white">{r.image && <img {...imgProps(r.image, { width: 64 })} alt="" className="h-full w-full object-contain" />}</div>
-                <div className="min-w-0 flex-1">
-                  <p className="line-clamp-1 text-sm font-semibold">{r.product_title}</p>
-                  <p className="text-xs text-muted-foreground">{r.ref} · {r.order_number} · {dateTime(r.created_at)}</p>
-                  <p className="line-clamp-1 text-xs text-muted-foreground">{r.reason_label}</p>
-                </div>
-                <div className="shrink-0 text-right">
-                  <p className="text-sm font-bold">{money(r.amount)}</p>
-                  <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATUS[r.status].cls}`}>{STATUS[r.status].label}</span>
-                </div>
-              </button>
-            ))}
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-sm">
+              <thead><tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground"><th className="py-2">Date</th><th className="py-2">Produit</th><th className="py-2">Retour / Commande</th><th className="py-2">Motif</th><th className="py-2 text-right">Montant</th><th className="py-2">Statut</th></tr></thead>
+              <tbody>
+                {shown.map((r) => (
+                  <tr key={r.id} onClick={() => setOpen(r)} className="cursor-pointer transition hover:bg-secondary/30">
+                    <td className="py-2.5 whitespace-nowrap text-xs text-muted-foreground">{dateTime(r.created_at)}</td>
+                    <td className="py-2.5"><span className="flex items-center gap-2"><span className="h-10 w-10 shrink-0 overflow-hidden rounded-md bg-white">{r.image && <img {...imgProps(r.image, { width: 64 })} alt="" className="h-full w-full object-contain" />}</span><span className="line-clamp-2 font-semibold">{r.product_title}</span></span></td>
+                    <td className="py-2.5 text-xs"><p className="font-semibold">{r.ref}</p><p className="text-muted-foreground">{r.order_number}</p></td>
+                    <td className="py-2.5 text-xs">{r.reason_label}</td>
+                    <td className="py-2.5 whitespace-nowrap text-right font-bold">{money(r.amount)}</td>
+                    <td className="py-2.5"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATUS[r.status].cls}`}>{STATUS[r.status].label}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>

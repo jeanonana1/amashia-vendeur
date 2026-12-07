@@ -177,37 +177,40 @@ function PaiementsPage() {
 
 function TxList({ txs }: { txs: { id: string; credit: boolean; desc: string; amount: number; date: string; status: Withdrawal["status"] | null }[] }) {
   return (
-    <div>
-      {/* trois colonnes : opération · montant · statut */}
-      <div className="grid grid-cols-[minmax(0,1fr)_auto_4.75rem] items-center gap-3 border-b border-border pb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:grid-cols-[minmax(0,1fr)_9rem_8.5rem]">
-        <span>Opération</span><span className="text-right">Montant</span><span className="text-right">Statut</span>
-      </div>
-      <div className="divide-y divide-border">
-        {txs.map((t) => {
-          const st = t.status ? WSTATUS[t.status] : null;
-          return (
-            <div key={t.id} className="grid grid-cols-[minmax(0,1fr)_auto_4.75rem] items-center gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_9rem_8.5rem]">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <span className={`hidden h-9 w-9 shrink-0 place-items-center rounded-full sm:grid ${t.credit ? "bg-emerald-500/15 text-emerald-400" : "bg-secondary text-foreground"}`}>
-                  {t.credit ? <ArrowUpRight size={15} className="rotate-180" /> : <ArrowDownToLine size={15} />}
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{t.desc}</p>
-                  <p className="truncate text-[11px] text-muted-foreground">{dateTime(t.date)}</p>
-                </div>
-              </div>
-              <p className={`whitespace-nowrap text-right text-[13px] font-bold tabular-nums sm:text-sm ${t.credit ? "text-emerald-400" : t.status === "rejected" ? "text-muted-foreground line-through" : ""}`}>
-                {t.credit ? "+" : "−"}{Math.round(t.amount).toLocaleString("fr-FR")}<span className="ml-0.5 align-super text-[8px]">FCFA</span>
-              </p>
-              <div className="flex justify-end">
-                {st
-                  ? <span className={`inline-flex max-w-full items-center gap-1 rounded-full bg-secondary px-2 py-1 text-[10px] font-semibold ${st.cls}`}><st.icon size={11} className="shrink-0" /><span className="truncate">{t.status === "pending" ? "En cours" : st.label}</span></span>
-                  : <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-1 text-[10px] font-semibold text-emerald-400"><CheckCircle2 size={11} /> Crédité</span>}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[520px] text-sm">
+        <thead>
+          <tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground">
+            <th className="py-2">Date</th><th className="py-2">Opération</th><th className="py-2 text-right">Montant</th><th className="py-2 text-center">Statut</th>
+          </tr>
+        </thead>
+        <tbody>
+          {txs.map((t) => {
+            const st = t.status ? WSTATUS[t.status] : null;
+            return (
+              <tr key={t.id}>
+                <td className="py-2.5 whitespace-nowrap text-xs text-muted-foreground">{dateTime(t.date)}</td>
+                <td className="py-2.5">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${t.credit ? "bg-emerald-500/15 text-emerald-400" : "bg-secondary text-foreground"}`}>
+                      {t.credit ? <ArrowUpRight size={13} className="rotate-180" /> : <ArrowDownToLine size={13} />}
+                    </span>
+                    <span className="font-medium">{t.desc}</span>
+                  </span>
+                </td>
+                <td className={`py-2.5 whitespace-nowrap text-right font-bold tabular-nums ${t.credit ? "text-emerald-400" : t.status === "rejected" ? "text-muted-foreground line-through" : ""}`}>
+                  {t.credit ? "+" : "−"}{Math.round(t.amount).toLocaleString("fr-FR")}<span className="ml-0.5 align-super text-[8px]">FCFA</span>
+                </td>
+                <td className="py-2.5 text-center">
+                  {st
+                    ? <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-secondary px-2 py-1 text-[10px] font-semibold ${st.cls}`}><st.icon size={11} className="shrink-0" />{t.status === "pending" ? "En cours" : st.label}</span>
+                    : <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-emerald-500/12 px-2 py-1 text-[10px] font-semibold text-emerald-400"><CheckCircle2 size={11} /> Crédité</span>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

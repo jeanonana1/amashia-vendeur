@@ -522,3 +522,9 @@ html.fields-framed div:has(> label.block:first-child + :is(input, textarea, sele
   padding: 12px;
   background: color-mix(in oklab, var(--foreground) 3%, transparent);
 }
+
+/* Tableaux de l'espace de gestion : chaque ligne et chaque colonne séparées par un trait (demande du 7 déc. 2026). */
+main table:not(.no-grid) { border-collapse: collapse; border: 1px solid color-mix(in oklab, var(--foreground) 14%, transparent); }
+main table:not(.no-grid) th, main table:not(.no-grid) td { border: 1px solid color-mix(in oklab, var(--foreground) 14%, transparent); padding-left: 0.75rem; padding-right: 0.75rem; }
+main table:not(.no-grid) thead th { background: color-mix(in oklab, var(--foreground) 5%, transparent); font-weight: 600; }
+main table:not(.no-grid) tbody tr:nth-child(even) td { background: color-mix(in oklab, var(--foreground) 2%, transparent); }

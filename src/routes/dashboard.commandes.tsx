@@ -167,8 +167,42 @@ function CommandesPage() {
             Aucune commande ne correspond à ces filtres.
             <button onClick={() => { setStFilter("all"); setPeriod("all"); setOrderQuery(""); setFrom(""); setTo(""); }} className="mt-3 block w-full text-xs font-semibold text-primary">Réinitialiser les filtres</button>
           </div>
-        ) : (
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+        ) : (<>
+          {/* ordinateur : tableau quadrillé */}
+          <div className="hidden overflow-x-auto md:block">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground">
+                  <th className="py-2">Commande</th><th className="py-2">Produit</th><th className="py-2">Client</th><th className="py-2 text-center">Qté</th><th className="py-2 text-right">Montant</th><th className="py-2">Statut</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((order) => (
+                  <tr key={order.id} onClick={() => setOpenOrder(order)} className="cursor-pointer transition hover:bg-secondary/30">
+                    <td className="py-2.5 align-top">
+                      <p className="flex flex-wrap items-center gap-1.5 font-bold">{order.order_number}{isNew(order) && <span className="new-order-badge rounded-full bg-primary px-1.5 py-0.5 text-[9px] font-bold uppercase text-black">Nouveau</span>}</p>
+                      <p className="text-xs text-muted-foreground">{dateTime(order.created_at)}</p>
+                    </td>
+                    <td className="py-2.5">
+                      <span className="flex items-center gap-2.5">
+                        <span className="h-11 w-11 shrink-0 overflow-hidden rounded-md bg-white">{order.product_image ? <img {...imgProps(order.product_image, { width: 64 })} loading="lazy" alt="" className="h-full w-full object-cover" /> : <span className="grid h-full w-full place-items-center bg-secondary"><ShoppingBag size={15} className="text-muted-foreground" /></span>}</span>
+                        <span className="min-w-0"><span className="line-clamp-2 font-medium">{order.product_title}</span>{(order.color || order.options) && <span className="block truncate text-xs text-primary">{[order.color ? `Couleur : ${colorName(order.color)}` : "", order.options ?? ""].filter(Boolean).join(" · ")}</span>}</span>
+                      </span>
+                    </td>
+                    <td className="py-2.5"><p>{order.customer_name}</p>{order.delivery_area && <p className="text-xs text-muted-foreground">{order.delivery_area}</p>}</td>
+                    <td className="py-2.5 text-center tabular-nums">{order.quantity}</td>
+                    <td className="py-2.5 whitespace-nowrap text-right font-bold text-primary">{money(order.amount)}</td>
+                    <td className="py-2.5" onClick={(e) => e.stopPropagation()}>
+                      {order.lost ? <span className="inline-flex rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-semibold text-red-500">Vente perdue</span> : <OrderStatusTrack status={order.status} compact />}
+                      {order.transferred && <span className="ml-1 inline-flex rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-500">Transférée</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {/* téléphone : cartes */}
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 md:hidden">
             {filtered.map((order) => (
               <article
                 key={order.id}
@@ -198,12 +232,13 @@ function CommandesPage() {
               </article>
             ))}
           </div>
+        </>
         )}
       </section>
 
       <section className="rounded-xl border border-border bg-card p-4 sm:p-6">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-bold">Fiches publiées</h2><p className="text-xs text-muted-foreground">Chaque lien ouvre la fiche réellement achetable.</p></div><div className="relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={15} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher une fiche" className="w-full rounded-lg border border-border bg-background py-2 pl-9 pr-3 text-sm" /></div></div>
-        {loading ? <p className="py-10 text-center text-sm text-muted-foreground">Chargement…</p> : rows.length === 0 ? <p className="py-10 text-center text-sm text-muted-foreground">Aucune fiche publiée pour le moment.</p> : <div className="grid grid-cols-[minmax(0,1fr)] gap-3">{rows.map(({ listing, count, amount }) => <article key={listing.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-3 sm:flex-nowrap"><div className="aspect-square h-14 w-14 shrink-0 overflow-hidden rounded-md bg-white">{listing.images?.[0] && <img {...imgProps(listing.images[0], { width: 64 })} loading="lazy" alt="" className="h-full w-full object-cover" />}</div><div className="min-w-0 flex-1"><h3 className="truncate font-semibold">{listing.title}</h3><div className="mt-1 flex flex-wrap items-center gap-2 text-xs"><span className={`rounded-full px-2 py-0.5 font-semibold ${statusClass[listing.status]}`}>{labels[listing.status]}</span><span className="text-muted-foreground">{count} commande{count === 1 ? "" : "s"}</span><span className="font-semibold text-primary">{money(amount)}</span></div></div><Button asChild variant="outline" size="sm" className="w-full sm:w-auto"><a href={marketplaceProductUrl(listing.id)} target="_blank" rel="noreferrer"><ExternalLink /> Voir la fiche</a></Button></article>)}</div>}
+        {loading ? <p className="py-10 text-center text-sm text-muted-foreground">Chargement…</p> : rows.length === 0 ? <p className="py-10 text-center text-sm text-muted-foreground">Aucune fiche publiée pour le moment.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-sm"><thead><tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground"><th className="py-2">Fiche</th><th className="py-2">Statut</th><th className="py-2 text-right">Commandes</th><th className="py-2 text-right">Montant</th><th className="py-2 text-center">Lien</th></tr></thead><tbody>{rows.map(({ listing, count, amount }) => <tr key={listing.id}><td className="py-2"><span className="flex items-center gap-2.5"><span className="aspect-square h-10 w-10 shrink-0 overflow-hidden rounded-md bg-white">{listing.images?.[0] && <img {...imgProps(listing.images[0], { width: 64 })} loading="lazy" alt="" className="h-full w-full object-cover" />}</span><span className="line-clamp-2 font-semibold">{listing.title}</span></span></td><td className="py-2"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${statusClass[listing.status]}`}>{labels[listing.status]}</span></td><td className="py-2 text-right tabular-nums">{count}</td><td className="py-2 whitespace-nowrap text-right font-semibold text-primary">{money(amount)}</td><td className="py-2 text-center"><a href={marketplaceProductUrl(listing.id)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"><ExternalLink size={13} /> Voir</a></td></tr>)}</tbody></table></div>}
       </section>
 
       {openOrder && <OrderDetailModal line={openOrder} onClose={() => setOpenOrder(null)} onChanged={() => void load()} />}

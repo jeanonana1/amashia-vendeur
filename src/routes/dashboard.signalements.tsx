@@ -103,33 +103,26 @@ function ReportsPage() {
           <p className="text-sm text-muted-foreground mt-1">Vos produits n'ont reçu aucun signalement pour l'instant.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {visible.map((r) => {
-            const st = STATUS[r.status] || STATUS["pending"]!;
-            const img = r.products?.images?.[0];
-            return (
-              <button
-                key={r.id}
-                onClick={() => setOpen(r)}
-                className="text-left bg-card border border-border rounded-2xl p-4 flex gap-4 hover:border-primary/50 transition"
-              >
-                <div className="w-16 h-16 shrink-0 rounded-xl overflow-hidden bg-secondary grid place-items-center">
-                  {img ? <img {...imgProps(img, { width: 64 })} loading="lazy" alt={r.products?.name || "Produit"} className="w-full h-full object-cover" /> : <Package size={20} className="text-muted-foreground" />}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="font-semibold text-sm truncate">{r.products?.name || "Produit supprimé"}</p>
-                    <span className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold ${st.cls}`}>{st.label}</span>
-                  </div>
-                  <p className="text-xs text-primary font-semibold mt-1 flex items-center gap-1"><AlertTriangle size={12} /> {r.reason}</p>
-                  <p className="text-xs text-muted-foreground line-clamp-2 mt-1">{r.message || "Aucun commentaire"}</p>
-                  <p className="text-[11px] text-muted-foreground mt-2">
-                    {r.reporter_name || "Client"} · {new Date(r.created_at).toLocaleDateString("fr-FR")}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
+        <div className="overflow-x-auto bg-card border border-border rounded-2xl p-3 sm:p-4">
+          <table className="w-full min-w-[760px] text-sm">
+            <thead><tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground"><th className="py-2">Date</th><th className="py-2">Produit</th><th className="py-2">Motif</th><th className="py-2">Commentaire</th><th className="py-2">Signalé par</th><th className="py-2">Statut</th></tr></thead>
+            <tbody>
+              {visible.map((r) => {
+                const st = STATUS[r.status] || STATUS["pending"]!;
+                const img = r.products?.images?.[0];
+                return (
+                  <tr key={r.id} onClick={() => setOpen(r)} className="cursor-pointer transition hover:bg-secondary/30">
+                    <td className="py-2.5 whitespace-nowrap text-xs text-muted-foreground">{new Date(r.created_at).toLocaleDateString("fr-FR")}</td>
+                    <td className="py-2.5"><span className="flex items-center gap-2"><span className="w-10 h-10 shrink-0 rounded-lg overflow-hidden bg-secondary grid place-items-center">{img ? <img {...imgProps(img, { width: 64 })} loading="lazy" alt={r.products?.name || "Produit"} className="w-full h-full object-cover" /> : <Package size={16} className="text-muted-foreground" />}</span><span className="font-semibold line-clamp-2">{r.products?.name || "Produit supprimé"}</span></span></td>
+                    <td className="py-2.5 text-xs font-semibold text-primary"><span className="flex items-center gap-1"><AlertTriangle size={12} className="shrink-0" /> {r.reason}</span></td>
+                    <td className="py-2.5 text-xs text-muted-foreground"><span className="line-clamp-2">{r.message || "Aucun commentaire"}</span></td>
+                    <td className="py-2.5 text-xs">{r.reporter_name || "Client"}</td>
+                    <td className="py-2.5"><span className={`whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold ${st.cls}`}>{st.label}</span></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 

@@ -99,37 +99,30 @@ function ReapproPage() {
         {filtered.length === 0 ? (
           <p className="py-14 text-center text-muted-foreground text-sm">Aucun produit à afficher.</p>
         ) : (
-          <div className="space-y-3">
-            {filtered.map((r) => {
-              const l = level(r.stock);
-              return (
-                <div key={r.id} className="flex flex-col sm:flex-row sm:items-center gap-3 border border-border rounded-xl p-3">
-                  <div className="w-14 h-14 rounded-xl overflow-hidden bg-secondary shrink-0">
-                    {r.images?.[0] ? <img {...imgProps(r.images[0], { width: 128 })} alt={r.name} loading="lazy" className="w-full h-full object-cover" /> : <div className="w-full h-full bg-gradient-primary opacity-40" />}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold text-sm leading-snug line-clamp-2">{r.name}</p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">{r.category || "Sans catégorie"}{r.sku ? ` · ${r.sku}` : ""} · {Number(r.price).toLocaleString("fr-FR")} FCFA</p>
-                  </div>
-                  <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-                    <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${l.cls}`}>{l.label}</span>
-                    <span className="text-xs text-muted-foreground whitespace-nowrap">Stock : <b className="text-foreground">{r.stock}</b></span>
-                    <input
-                      type="number"
-                      min={1}
-                      value={qty[r.id] || ""}
-                      onChange={(e) => setQty((q) => ({ ...q, [r.id]: e.target.value }))}
-                      onKeyDown={(e) => { if (e.key === "Enter") restock(r); }}
-                      placeholder="Qté"
-                      className="w-20 bg-background border border-border rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-primary"
-                    />
-                    <button onClick={() => restock(r)} disabled={saving === r.id} className="px-3 py-2 rounded-xl bg-gradient-primary text-black text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-60">
-                      <PackagePlus size={13} /> {saving === r.id ? "…" : "Ajouter au stock"}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] text-sm">
+              <thead><tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground"><th className="py-2">Produit</th><th className="py-2">Catégorie / Réf.</th><th className="py-2 text-right">Prix</th><th className="py-2 text-right">Stock</th><th className="py-2">Niveau</th><th className="py-2">Réapprovisionner</th></tr></thead>
+              <tbody>
+                {filtered.map((r) => {
+                  const l = level(r.stock);
+                  return (
+                    <tr key={r.id}>
+                      <td className="py-2.5"><span className="flex items-center gap-2.5"><span className="w-11 h-11 rounded-lg overflow-hidden bg-secondary shrink-0">{r.images?.[0] ? <img {...imgProps(r.images[0], { width: 128 })} alt={r.name} loading="lazy" className="w-full h-full object-cover" /> : <span className="block w-full h-full bg-gradient-primary opacity-40" />}</span><span className="font-semibold leading-snug line-clamp-2">{r.name}</span></span></td>
+                      <td className="py-2.5 text-xs text-muted-foreground">{r.category || "Sans catégorie"}{r.sku ? <><br />{r.sku}</> : null}</td>
+                      <td className="py-2.5 whitespace-nowrap text-right">{Number(r.price).toLocaleString("fr-FR")} FCFA</td>
+                      <td className="py-2.5 text-right font-bold tabular-nums">{r.stock}</td>
+                      <td className="py-2.5"><span className={`whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold ${l.cls}`}>{l.label}</span></td>
+                      <td className="py-2.5">
+                        <span className="flex items-center gap-2">
+                          <input type="number" min={1} value={qty[r.id] || ""} onChange={(e) => setQty((q) => ({ ...q, [r.id]: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") restock(r); }} placeholder="Qté" className="w-20 bg-background border border-border rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-primary" />
+                          <button onClick={() => restock(r)} disabled={saving === r.id} className="whitespace-nowrap px-3 py-2 rounded-xl bg-gradient-primary text-black text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-60"><PackagePlus size={13} /> {saving === r.id ? "…" : "Ajouter"}</button>
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </div>

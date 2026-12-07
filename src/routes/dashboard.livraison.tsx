@@ -84,20 +84,22 @@ function LivraisonPage() {
         ) : shown.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground"><Inbox size={28} />Aucune commande à cette étape.</div>
         ) : (
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-            {shown.map((o) => (
-              <button key={o.order_id} onClick={() => setOpen(o.first)} className="w-full text-left border border-border rounded-2xl p-4 flex flex-col gap-3 sm:flex-row sm:items-center hover:border-primary/50 transition">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2 mb-1">
-                    <span className="truncate font-bold">#{o.order_number}</span>
-                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${ORDER_STATUS[o.status]?.cls ?? ""}`}>{ORDER_STATUS[o.status]?.label ?? o.status}</span>
-                  </div>
-                  <p className="text-sm text-muted-foreground flex items-center gap-1.5 min-w-0"><MapPin size={12} className="shrink-0" /><span className="truncate">{o.customer} — {o.area || "Adresse non précisée"}</span></p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{o.items} article{o.items > 1 ? "s" : ""} · {new Date(o.created_at).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</p>
-                </div>
-                <OrderStatusTrack status={o.status} compact />
-              </button>
-            ))}
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-sm">
+              <thead><tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground"><th className="py-2">Commande</th><th className="py-2">Date</th><th className="py-2">Client et zone</th><th className="py-2 text-center">Articles</th><th className="py-2">Statut</th><th className="py-2">Avancement</th></tr></thead>
+              <tbody>
+                {shown.map((o) => (
+                  <tr key={o.order_id} onClick={() => setOpen(o.first)} className="cursor-pointer transition hover:bg-secondary/30">
+                    <td className="py-2.5 font-bold whitespace-nowrap">#{o.order_number}</td>
+                    <td className="py-2.5 whitespace-nowrap text-xs text-muted-foreground">{new Date(o.created_at).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
+                    <td className="py-2.5"><span className="flex items-center gap-1.5"><MapPin size={12} className="shrink-0 text-muted-foreground" />{o.customer} — {o.area || "Adresse non précisée"}</span></td>
+                    <td className="py-2.5 text-center tabular-nums">{o.items}</td>
+                    <td className="py-2.5"><span className={`whitespace-nowrap px-2.5 py-0.5 rounded-full text-xs font-semibold ${ORDER_STATUS[o.status]?.cls ?? ""}`}>{ORDER_STATUS[o.status]?.label ?? o.status}</span></td>
+                    <td className="py-2.5"><OrderStatusTrack status={o.status} compact /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
         <p className="mt-4 text-xs text-muted-foreground">Le statut se met à jour tout seul quand le livreur Amachia récupère puis livre le colis.</p>

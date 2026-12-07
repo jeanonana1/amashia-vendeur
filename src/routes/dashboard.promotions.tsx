@@ -190,38 +190,45 @@ function PromotionsPage() {
         ) : coupons.length === 0 ? (
           <div className="py-12 text-center text-sm text-muted-foreground">Aucun coupon pour le moment. Créez votre première réduction pour attirer plus d'acheteurs.</div>
         ) : (
-          <div className="space-y-3">
-            {coupons.map((c) => {
-              const st = status(c);
-              return (
-                <div key={c.id} className="flex flex-wrap items-center gap-4 rounded-2xl border border-border p-4 transition hover:border-primary/50">
-                  <div className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-white">
-                    {c.product_image ? <img {...imgProps(c.product_image, { width: 64 })} alt="" className="h-full w-full object-cover" /> : <Store size={20} className="text-primary" />}
-                  </div>
-                  <div className="min-w-[200px] flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button onClick={() => { void navigator.clipboard?.writeText(c.code); toast.success("Code copié"); }} className="flex items-center gap-1 rounded-lg border border-dashed border-primary/60 px-2 py-0.5 font-mono text-sm font-bold text-primary" title="Copier le code">
-                        {c.code} <Copy size={11} />
-                      </button>
-                      <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.cls}`}>{st.label}</span>
-                    </div>
-                    <p className="mt-1 line-clamp-1 text-sm">{c.product_title ? c.product_title : "Toute la boutique"}</p>
-                    <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                      <span className="flex items-center gap-1"><Calendar size={12} /> {fmtDate(c.starts_at)} → {c.ends_at ? fmtDate(c.ends_at) : "sans fin"}</span>
-                      <span>Utilisations : {c.uses}{c.max_uses ? ` / ${c.max_uses}` : ""}</span>
-                      {c.min_order_fcfa > 0 && <span>Dès {money(c.min_order_fcfa)}</span>}
-                      {c.uses > 0 && <span>Remises : {money(c.discount_total)}</span>}
-                    </div>
-                  </div>
-                  <p className="text-xl font-extrabold text-primary">{fmtDiscount(c)}</p>
-                  <div className="flex gap-2">
-                    <button onClick={() => edit(c)} className="grid h-8 w-8 place-items-center rounded-lg bg-secondary" aria-label="Modifier"><Pencil size={14} /></button>
-                    <button onClick={() => toggle(c)} className="rounded-lg bg-secondary px-3 py-1.5 text-xs font-semibold">{c.is_active ? "Désactiver" : "Activer"}</button>
-                    <button onClick={() => remove(c)} className="grid h-8 w-8 place-items-center rounded-lg bg-destructive/10 text-destructive" aria-label="Supprimer"><Trash2 size={14} /></button>
-                  </div>
-                </div>
-              );
-            })}
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] text-sm">
+              <thead>
+                <tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground">
+                  <th className="py-2">Code</th><th className="py-2">S'applique à</th><th className="py-2 text-right">Réduction</th><th className="py-2">Validité</th><th className="py-2 text-right">Utilisations</th><th className="py-2 text-right">Remises</th><th className="py-2">Statut</th><th className="py-2 text-center">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {coupons.map((c) => {
+                  const st = status(c);
+                  return (
+                    <tr key={c.id}>
+                      <td className="py-2.5">
+                        <button onClick={() => { void navigator.clipboard?.writeText(c.code); toast.success("Code copié"); }} className="flex items-center gap-1 rounded-lg border border-dashed border-primary/60 px-2 py-0.5 font-mono text-sm font-bold text-primary" title="Copier le code">{c.code} <Copy size={11} /></button>
+                        {c.min_order_fcfa > 0 && <p className="mt-1 text-[11px] text-muted-foreground">Dès {money(c.min_order_fcfa)}</p>}
+                      </td>
+                      <td className="py-2.5">
+                        <span className="flex items-center gap-2">
+                          <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-white">{c.product_image ? <img {...imgProps(c.product_image, { width: 64 })} alt="" className="h-full w-full object-cover" /> : <Store size={16} className="text-primary" />}</span>
+                          <span className="line-clamp-2">{c.product_title ? c.product_title : "Toute la boutique"}</span>
+                        </span>
+                      </td>
+                      <td className="py-2.5 whitespace-nowrap text-right text-base font-extrabold text-primary">{fmtDiscount(c)}</td>
+                      <td className="py-2.5 whitespace-nowrap text-xs text-muted-foreground"><span className="flex items-center gap-1"><Calendar size={12} /> {fmtDate(c.starts_at)} → {c.ends_at ? fmtDate(c.ends_at) : "sans fin"}</span></td>
+                      <td className="py-2.5 text-right tabular-nums">{c.uses}{c.max_uses ? ` / ${c.max_uses}` : ""}</td>
+                      <td className="py-2.5 whitespace-nowrap text-right tabular-nums">{c.uses > 0 ? money(c.discount_total) : "—"}</td>
+                      <td className="py-2.5"><span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.cls}`}>{st.label}</span></td>
+                      <td className="py-2.5">
+                        <div className="flex justify-center gap-2">
+                          <button onClick={() => edit(c)} className="grid h-8 w-8 place-items-center rounded-lg bg-secondary" aria-label="Modifier"><Pencil size={14} /></button>
+                          <button onClick={() => toggle(c)} className="rounded-lg bg-secondary px-3 py-1.5 text-xs font-semibold">{c.is_active ? "Désactiver" : "Activer"}</button>
+                          <button onClick={() => remove(c)} className="grid h-8 w-8 place-items-center rounded-lg bg-destructive/10 text-destructive" aria-label="Supprimer"><Trash2 size={14} /></button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </div>

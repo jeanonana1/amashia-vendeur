@@ -119,28 +119,31 @@ function LinkTable({ title, rows, copied, onCopy, wa, showSource }: { title: str
   return (
     <section className="rounded-2xl border border-border bg-card">
       <h2 className="border-b border-border px-4 py-3 font-bold sm:px-5">{title}</h2>
-      <ul className="divide-y divide-border">
-        {rows.map((r) => (
-          <li key={r.code} className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-5">
-            <div className="min-w-0">
-              <p className="truncate font-semibold">{r.target_type === "shop" ? `Boutique — ${r.title ?? ""}` : r.title}</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {showSource && <><span className="font-semibold text-foreground">{r.label ?? src(r.source)}</span> · </>}
-                <span className="font-mono text-primary">{shortUrl(r.code).replace(/^https?:\/\//, "")}</span>
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground tabular-nums">{nf(r.d7)} clic{r.d7 > 1 ? "s" : ""} sur 7 j · {nf(r.d30)} sur 30 j · {nf(r.total)} au total</p>
-            </div>
-            <div className="flex gap-2">
-              <button type="button" onClick={() => onCopy(r.code)} className="inline-flex items-center gap-1.5 rounded-full border border-border px-3.5 py-2 text-xs font-semibold hover:bg-secondary">
-                {copied === r.code ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />} Copier
-              </button>
-              <a href={wa(r)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white"><MessageCircle size={14} /> WhatsApp</a>
-              <a href={shortUrl(r.code)} target="_blank" rel="noreferrer" aria-label="Ouvrir" className="grid h-8 w-8 place-items-center rounded-full border border-border hover:bg-secondary"><ExternalLink size={14} /></a>
-            </div>
-          </li>
-        ))}
-        {rows.length === 0 && <li className="px-5 py-6 text-sm text-muted-foreground">Aucun lien pour le moment.</li>}
-      </ul>
+      <div className="overflow-x-auto p-3 sm:p-4">
+        {rows.length === 0 ? <p className="px-2 py-3 text-sm text-muted-foreground">Aucun lien pour le moment.</p> : (
+        <table className="w-full min-w-[760px] text-sm">
+          <thead><tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground"><th className="py-2">Page</th>{showSource && <th className="py-2">Source</th>}<th className="py-2">Lien court</th><th className="py-2 text-right">7 jours</th><th className="py-2 text-right">30 jours</th><th className="py-2 text-right">Total</th><th className="py-2 text-center">Partager</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.code}>
+                <td className="py-2.5 font-semibold">{r.target_type === "shop" ? `Boutique — ${r.title ?? ""}` : r.title}</td>
+                {showSource && <td className="py-2.5 text-xs">{r.label ?? src(r.source)}</td>}
+                <td className="py-2.5 font-mono text-xs text-primary">{shortUrl(r.code).replace(/^https?:\/\//, "")}</td>
+                <td className="py-2.5 text-right tabular-nums">{nf(r.d7)}</td>
+                <td className="py-2.5 text-right tabular-nums">{nf(r.d30)}</td>
+                <td className="py-2.5 text-right font-bold tabular-nums">{nf(r.total)}</td>
+                <td className="py-2.5">
+                  <div className="flex justify-center gap-1.5">
+                    <button type="button" onClick={() => onCopy(r.code)} className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-xs font-semibold hover:bg-secondary">{copied === r.code ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />} Copier</button>
+                    <a href={wa(r)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white"><MessageCircle size={13} /> WhatsApp</a>
+                    <a href={shortUrl(r.code)} target="_blank" rel="noreferrer" aria-label="Ouvrir" className="grid h-7 w-7 place-items-center rounded-full border border-border hover:bg-secondary"><ExternalLink size={13} /></a>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>)}
+      </div>
     </section>
   );
 }

@@ -20,7 +20,8 @@ language sql stable security definer set search_path = public as $$
   select 'commande_doublon', 'warning', 'Commande en double probable (même client, même montant, moins de 10 min)', o.order_number, o.total_fcfa::bigint, o.created_at
     from orders o where o.status <> 'Annulée' and exists (select 1 from orders o2 where o2.id <> o.id and o2.status <> 'Annulée'
       and o2.total_fcfa = o.total_fcfa and o2.created_at between o.created_at - interval '10 minutes' and o.created_at
-      and coalesce(o2.user_id::text, o2.contact_phone) = coalesce(o.user_id::text, o.contact_phone))
+      and coalesce(o2.user_id::text, o2.contact_phone) = coalesce(o.user_id::text, o.contact_phone)
+      and not (o.status = 'Livrée' and o2.status = 'Livrée'))  -- deux commandes livrées = deux achats réels
   union all
   select 'cash_different', 'warning', 'Cash encaissé par le livreur différent du montant de la commande', o.order_number,
          (coalesce(d.cash_collected, 0) - o.total_fcfa)::bigint, d.delivered_at

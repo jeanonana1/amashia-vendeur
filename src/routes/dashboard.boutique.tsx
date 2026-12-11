@@ -56,6 +56,19 @@ function BoutiquePage() {
     categories: [] as string[],
   });
   const [saving, setSaving] = useState(false);
+  // vérification du nom pendant la saisie (nom déjà pris, ou « Amachia » réservé à la plateforme)
+  const [nameIssue, setNameIssue] = useState<string | null>(null);
+  useEffect(() => {
+    const n = form.shop_name.trim();
+    if (!editing || n.length < 3 || n === (profile?.shop_name ?? "")) { setNameIssue(null); return; }
+    let live = true;
+    const t = window.setTimeout(() => {
+      void (supabase as any).rpc("shop_name_check", { _name: n }).then(({ data }: { data: { available?: boolean; reason?: string } | null }) => {
+        if (live) setNameIssue(data && data.available === false ? (data.reason ?? "Ce nom n'est pas disponible.") : null);
+      });
+    }, 400);
+    return () => { live = false; window.clearTimeout(t); };
+  }, [form.shop_name, editing, profile?.shop_name]);
   // vraies statistiques de la boutique (avis, abonnés, visites des 30 derniers jours)
   const { stats, reload: reloadStats } = useSellerStats(30, 120_000);
 
@@ -116,6 +129,7 @@ function BoutiquePage() {
     if (!profile) { toast.error("Profil vendeur introuvable : rechargez la page."); return; }
     const name = form.shop_name.trim();
     if (name.length < 2) { toast.error("Indiquez le nom de votre boutique (2 caractères minimum)."); return; }
+    if (nameIssue) { toast.error(nameIssue); return; }
     setSaving(true);
     try {
       const payload: any = {
@@ -133,7 +147,7 @@ function BoutiquePage() {
       toast.success("Boutique mise à jour : les changements sont visibles sur Amachia.");
     } catch (e: any) {
       console.error("[boutique]", e);
-      toast.error(`Enregistrement impossible : ${e?.message || "erreur inconnue"}`);
+      toast.error(/Amachia/.test(e?.message ?? "") ? e.message : `Enregistrement impossible : ${e?.message || "erreur inconnue"}`);
     } finally {
       setSaving(false);
     }
@@ -290,8 +304,10 @@ function BoutiquePage() {
                 <label className="block text-sm font-semibold mb-2">Nom de la boutique</label>
                 <input
                   value={form.shop_name} onChange={(e) => setForm({ ...form, shop_name: e.target.value })}
-                  className="w-full bg-background border border-border rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-primary"
+                  aria-invalid={!!nameIssue}
+                  className={`w-full bg-background border rounded-xl px-4 py-3 text-sm focus:outline-none ${nameIssue ? "border-destructive focus:border-destructive" : "border-border focus:border-primary"}`}
                 />
+                {nameIssue && <p role="alert" className="mt-1.5 text-sm font-semibold text-destructive">{nameIssue}</p>}
               </div>
               <div>
                 <label className="block text-sm font-semibold mb-2">Ville</label>

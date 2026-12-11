@@ -1,6 +1,39 @@
 import { Link } from "@tanstack/react-router";
 import { SellerLogo } from "@/components/seller/SellerLogo";
 import { FooterWordmark } from "@/components/brand/AmashiaLogo";
+import { useEffect, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { networkOf } from "@/lib/socialIcons";
+
+type Social = { id: string; network: string; label: string | null; url: string };
+/** Réseaux sociaux publiés depuis l'admin (Personnalisation → Réseaux sociaux), identiques au site client. */
+function SocialRow() {
+  const [links, setLinks] = useState<Social[]>([]);
+  useEffect(() => {
+    void (supabase as unknown as { from: (t: string) => any }).from("social_links").select("id, network, label, url").eq("is_published", true).order("sort").order("created_at")
+      .then(({ data }: { data: Social[] | null }) => setLinks(data ?? []), () => undefined);
+  }, []);
+  if (!links.length) return null;
+  return (
+    <div className="mt-10 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
+      <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Suivez-nous sur :</p>
+      <ul className="flex flex-wrap items-center justify-center gap-2.5">
+        {links.map((l) => {
+          const n = networkOf(l.network);
+          const name = l.label || n.name;
+          return (
+            <li key={l.id}>
+              <a href={l.url} target="_blank" rel="noopener noreferrer" aria-label={`Amachia sur ${name}`} title={name}
+                className="grid h-10 w-10 place-items-center rounded-full border border-border bg-white transition hover:scale-110 hover:shadow-md">
+                <svg viewBox="0 0 24 24" className="h-5 w-5" fill={["#000000", "#FFFC00"].includes(n.color) ? "#000" : n.color} aria-hidden><path d={n.path} /></svg>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
 
 const CLIENT = "https://amachia.com";
 
@@ -38,6 +71,7 @@ export function Footer() {
             </div>
           ))}
         </div>
+        <SocialRow />
         <div className="mt-12 flex flex-col items-center justify-between gap-3 border-t border-border pt-6 text-xs text-muted-foreground sm:flex-row">
           <p>© {new Date().getFullYear()} Amachia. Tous droits réservés.</p>
           <p>Fait au Cameroun, pour les vendeurs du Cameroun.</p>

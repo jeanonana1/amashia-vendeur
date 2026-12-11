@@ -1,4 +1,4 @@
-// Amachia Prime — vérification signée de la remise d'un colis.
+// Amachia Prime — vérification signée de la remise d'un colis (prise en charge ou livraison).
 // L'application du livreur signe la demande avec la clé secrète enfermée dans son téléphone (Android Keystore).
 // Cette fonction serveur vérifie la signature avec la clé publique enregistrée, puis seulement transmet
 // la demande à la base (fonction réservée au serveur). Aucune décision n'est prise dans l'application.
@@ -43,6 +43,7 @@ Deno.serve(async (req) => {
 
     const body = await req.json();
     const { nonce, method, secret, tracking, signature } = body ?? {};
+    const kind = body?.kind === "delivery" ? "delivery" : "pickup";
     const info = (body?.info ?? {}) as Record<string, unknown>;
     if (typeof nonce !== "string" || typeof signature !== "string" || (method !== "qr" && method !== "code") || typeof secret !== "string") {
       return json({ ok: false, message: "Demande invalide." }, 400);
@@ -54,19 +55,24 @@ Deno.serve(async (req) => {
     const { data: k } = await admin.from("courier_device_keys").select("public_key").eq("courier_id", c.id).is("revoked_at", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (!k) return json({ ok: false, reason: "no_key", message: "Clé du téléphone non enregistrée : rouvrez l'application." }, 200);
 
-    const message = [nonce, method, secret, str(tracking), str(info.device_id), str(info.lat), str(info.lng), str(info.accuracy), info.mock ? "1" : "0"].join("|");
+    const message = [nonce, kind, method, secret, str(tracking), str(info.device_id), str(info.lat), str(info.lng), str(info.accuracy), info.mock ? "1" : "0"].join("|");
     let valid = false;
     try {
       const key = await crypto.subtle.importKey("spki", b64(k.public_key), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
       valid = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, derToRaw(b64(signature)), new TextEncoder().encode(message));
+      // version précédente de l'application (prise en charge seulement) : message sans le type
+      if (!valid && kind === "pickup") {
+        const legacy = [nonce, method, secret, str(tracking), str(info.device_id), str(info.lat), str(info.lng), str(info.accuracy), info.mock ? "1" : "0"].join("|");
+        valid = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, derToRaw(b64(signature)), new TextEncoder().encode(legacy));
+      }
     } catch { valid = false; }
     if (!valid) {
       // signature fausse : on transmet quand même comme « non signée » pour que la base enregistre et alerte
-      const { data, error } = await userClient.rpc("net_handover_verify", { _method: method, _secret: secret, _tracking: tracking ?? null, _info: info });
+      const { data, error } = await userClient.rpc(kind === "delivery" ? "net_delivery_verify" : "net_handover_verify", { _method: method, _secret: secret, _tracking: tracking ?? null, _info: info });
       if (error) return json({ ok: false, message: error.message }, 200);
       return json(data);
     }
-    const { data, error } = await admin.rpc("net_handover_verify_signed", { _uid: u.user.id, _nonce: nonce, _method: method, _secret: secret, _tracking: tracking ?? null, _info: info });
+    const { data, error } = await admin.rpc(kind === "delivery" ? "net_delivery_verify_signed" : "net_handover_verify_signed", { _uid: u.user.id, _nonce: nonce, _method: method, _secret: secret, _tracking: tracking ?? null, _info: info });
     if (error) return json({ ok: false, message: error.message.replace(/^.*?:\s(?=[A-ZÀ-Ü])/, "") }, 200);
     return json(data);
   } catch (e) {

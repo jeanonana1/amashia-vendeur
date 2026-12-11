@@ -128,9 +128,13 @@ DECLARE q2 jsonb; bal integer; use_ integer; uid uuid:=CASE WHEN current_setting
 -- Devis côté client avec l'offre choisie (même calcul que la commande)
 create or replace function public.delivery_quote_v4(_city text, _subtotal integer, _district text default null, _agency uuid default null, _products uuid[] default null, _tariff uuid default null)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare std int;
 begin
+  -- prix standard Amachia (sans offre du réseau), pour comparaison côté client
+  perform set_config('amachia.tariff', '', true);
+  std := (public.delivery_quote_base(_city, _subtotal, _district, _agency)->>'fee')::int;
   perform set_config('amachia.tariff', coalesce(_tariff::text, ''), true);
   return public.delivery_quote_v3(_city, _subtotal, _district, _agency, _products)
-    || jsonb_build_object('offers', public.delivery_offers(_city, _district));
+    || jsonb_build_object('offers', public.delivery_offers(_city, _district), 'amachia_fee', std);
 end $$;
 grant execute on function public.delivery_quote_v4(text, integer, text, uuid, uuid[], uuid) to anon, authenticated;

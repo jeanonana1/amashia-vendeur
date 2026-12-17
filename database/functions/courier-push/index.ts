@@ -5,7 +5,10 @@
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
+// navigateur : seule l'application Prime (Capacitor) et son site peuvent appeler cette fonction (audit S-13)
+const ALLOWED = ["https://localhost", "capacitor://localhost", "http://localhost", "https://amashia-livreur.vercel.app"];
+const corsH = (o: string | null) => ({ "Access-Control-Allow-Origin": o && ALLOWED.includes(o) ? o : ALLOWED[0], "Access-Control-Allow-Headers": "authorization, content-type, apikey", Vary: "Origin" });
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
 type SA = { project_id: string; client_email: string; private_key: string };
 
 let cached: { token: string; exp: number } | null = null;
@@ -57,8 +60,23 @@ async function wave(sa: SA, orderId: string) {
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// appels internes (base de données, tâches planifiées) : clé gardée dans le coffre-fort Supabase (audit S-13)
+async function internalCall(req: Request): Promise<boolean> {
+  const k = req.headers.get("x-internal-key") ?? "";
+  if (k.length !== 64) return false;
+  const { data } = await db.rpc("edge_internal_key_ok", { _k: k });
+  return data === true;
+}
+
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response(null, { headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, content-type, apikey" } });
+  const h = corsH(req.headers.get("origin"));
+  if (req.method === "OPTIONS") return new Response(null, { headers: h });
+  const res = await handle(req);
+  for (const [k, v] of Object.entries(h)) res.headers.set(k, v);
+  return res;
+});
+
+async function handle(req: Request): Promise<Response> {
   const sa = account();
   const body = await req.json().catch(() => ({}));
   // l'application demande si les alertes Firebase sont prêtes (sinon elle garde son service d'arrière-plan)
@@ -66,6 +84,7 @@ Deno.serve(async (req) => {
   if (!sa) return json({ error: "Secret FCM_SERVICE_ACCOUNT absent ou illisible" }, 503);
   // vérification de la clé : connexion à Google + envoi « à blanc » (aucune notification réelle)
   if (body?.selftest) {
+    if (!(await internalCall(req))) return json({ error: "Accès refusé" }, 403);
     try {
       const tok = await accessToken(sa);
       const r = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
@@ -100,6 +119,8 @@ Deno.serve(async (req) => {
     return json({ ok: true, devices: list.length });
   }
 
+  // alertes de commande : uniquement depuis la base de données
+  if (!(await internalCall(req))) return json({ error: "Accès refusé" }, 403);
   const orderId = String(body?.order_id ?? "");
   if (!/^[0-9a-f-]{36}$/.test(orderId)) return json({ error: "order_id manquant" }, 400);
   if (body.kind === "taken" || body.kind === "cancelled") {
@@ -123,4 +144,4 @@ Deno.serve(async (req) => {
   // @ts-ignore EdgeRuntime existe sur Supabase
   if (globalThis.EdgeRuntime?.waitUntil) { EdgeRuntime.waitUntil(job); return json({ ok: true, queued: true }); }
   await job; return json({ ok: true });
-});
+}

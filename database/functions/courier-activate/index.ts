@@ -4,15 +4,25 @@
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type, authorization, apikey, x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS" };
-const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
+// seules l'application Android (Capacitor) et son site peuvent appeler cette fonction depuis un navigateur (audit S-13)
+const ALLOWED = ["https://localhost", "capacitor://localhost", "http://localhost", "https://amashia-livreur.vercel.app", "http://localhost:5173", "http://localhost:8097"];
+const corsFor = (o: string | null) => ({
+  "Access-Control-Allow-Origin": o && ALLOWED.includes(o) ? o : ALLOWED[0],
+  "Access-Control-Allow-Headers": "content-type, authorization, apikey, x-client-info",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  Vary: "Origin",
+});
 export const courierEmail = (digits: string) => `l${digits}@livreur.amashia.cm`;
 
 Deno.serve(async (req) => {
+  const cors = corsFor(req.headers.get("origin"));
+  const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   try {
     const { phone, code, password } = await req.json().catch(() => ({}));
-    if (typeof password !== "string" || password.length < 6) return json({ error: "Le mot de passe doit contenir au moins 6 caractères." }, 400);
+    // au moins 8 caractères, avec des lettres et des chiffres (audit de sécurité S-09)
+    if (typeof password !== "string" || password.length < 8 || password.length > 72 || !/[A-Za-z]/.test(password) || !/\d/.test(password))
+      return json({ error: "Choisissez un mot de passe d'au moins 8 caractères, avec des lettres et des chiffres." }, 400);
     if (!/^\d{6}$/.test(String(code ?? ""))) return json({ error: "Le code d'activation contient 6 chiffres." }, 400);
     const { data: chk, error } = await db.rpc("courier_check_activation", { _phone: String(phone ?? ""), _code: String(code) });
     if (error) return json({ error: "Vérification impossible, réessayez." }, 500);
@@ -30,7 +40,7 @@ Deno.serve(async (req) => {
     }
     await db.rpc("courier_link_account", { _courier: chk.courier_id, _user: userId });
     return json({ ok: true, email });
-  } catch (e) {
-    return json({ error: String((e as Error).message ?? e) }, 500);
+  } catch {
+    return json({ error: "Activation impossible, réessayez." }, 500);
   }
 });

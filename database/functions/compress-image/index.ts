@@ -125,8 +125,17 @@ async function handleError(job: Job, e: unknown) {
   }
 }
 
+// appels internes (base de données, tâches planifiées) : clé gardée dans le coffre-fort Supabase (audit S-13)
+async function internalCall(req: Request): Promise<boolean> {
+  const k = req.headers.get("x-internal-key") ?? "";
+  if (k.length !== 64) return false;
+  const { data } = await db.rpc("edge_internal_key_ok", { _k: k });
+  return data === true;
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST uniquement" }, 405);
+  if (!(await internalCall(req))) return json({ error: "Accès refusé" }, 403);
   const body = await req.json().catch(() => ({}));
   // cadrage seul : images publiques sans cadrage (rattrapage), ou liste d'adresses de notre stockage
   if (body?.framing) {

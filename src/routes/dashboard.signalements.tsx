@@ -53,6 +53,7 @@ function ReportsPage() {
       .from("product_reports")
       .select("*, products:seller_products(name, images)")
       .eq("seller_id", user.id)
+      .eq("hidden_for_seller" as never, false as never)
       .order("created_at", { ascending: false });
     if (error) toast.error("Impossible de charger les signalements");
     setReports((data as unknown as Report[]) || []);
@@ -70,11 +71,12 @@ function ReportsPage() {
   }
 
   async function remove(id: string) {
-    const { error } = await supabase.from("product_reports").delete().eq("id", id);
+    // le signalement est seulement masqué de votre liste : Amachia le conserve (audit S-04)
+    const { error } = await supabase.from("product_reports").update({ hidden_for_seller: true } as never).eq("id", id);
     if (error) return toast.error(error.message);
     setReports((prev) => prev.filter((r) => r.id !== id));
     setOpen(null);
-    toast.success("Signalement supprimé");
+    toast.success("Signalement retiré de votre liste");
   }
 
   const visible = filter === "all" ? reports : reports.filter((r) => r.status === filter);

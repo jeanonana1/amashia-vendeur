@@ -1,11 +1,13 @@
 // Fonction « wa-cart » : relances WhatsApp automatiques des paniers abandonnés (API WhatsApp Cloud de Meta).
 //  POST {action:"status"}                    → l'envoi automatique est-il configuré ?
 //  POST {action:"send", user_ids:[…]}         → relance immédiate de ces clients (administrateur connecté)
-//  POST {action:"cron"} + en-tête x-cron-key  → relance automatique (toutes les heures, si activée dans l'admin)
+//  POST {action:"cron"} + en-tête x-internal-key → relance automatique (toutes les heures, si activée dans l'admin)
 // WhatsApp n'autorise, pour un premier message envoyé par une entreprise, qu'un MODÈLE validé par Meta :
 // le modèle (par défaut « panier_abandonne », langue « fr ») a un en-tête IMAGE (photo du produit) et 4 variables :
 //   {{1}} prénom · {{2}} articles · {{3}} montant · {{4}} lien de la fiche produit
-// Secrets : WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, (WHATSAPP_TEMPLATE, WHATSAPP_TEMPLATE_LANG), CART_CRON_KEY.
+// Secrets : WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, (WHATSAPP_TEMPLATE, WHATSAPP_TEMPLATE_LANG).
+// La tâche planifiée s'authentifie avec la clé interne gardée dans le coffre-fort Supabase (comme compress-image) :
+// aucune clé n'est plus écrite en clair dans la tâche planifiée.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
@@ -70,6 +72,14 @@ async function sendOne(c: Cart, mode: "manual" | "auto", by: string | null) {
   return { user_id: c.user_id, status, error };
 }
 
+// appels internes (tâche planifiée) : clé gardée dans le coffre-fort Supabase, vérifiée par la base
+async function internalCall(req: Request): Promise<boolean> {
+  const k = req.headers.get("x-internal-key") ?? "";
+  if (k.length !== 64) return false;
+  const { data } = await db.rpc("edge_internal_key_ok", { _k: k });
+  return data === true;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
@@ -77,7 +87,7 @@ Deno.serve(async (req) => {
 
     // relance automatique planifiée
     if (b.action === "cron") {
-      if (!env("CART_CRON_KEY") || req.headers.get("x-cron-key") !== env("CART_CRON_KEY")) return json({ error: "Non autorisé" }, 401);
+      if (!(await internalCall(req))) return json({ error: "Non autorisé" }, 401);
       const { data: st } = await db.from("cart_reminder_settings").select("auto_enabled, min_hours").eq("id", 1).single();
       if (!st?.auto_enabled || !configured()) return json({ skipped: "désactivé ou non configuré" });
       const hour = (new Date().getUTCHours() + 1) % 24; // heure du Cameroun

@@ -1,6 +1,7 @@
 // Fonction Supabase « courier-push » : alertes Firebase (FCM) de l'application livreur Prime.
 // Appelée par la base à chaque événement livreur (nouvelle commande, refus, prise, annulation).
-// Les vagues de proximité sont respectées : le livreur le plus proche d'abord, puis la zone (45 s), puis la ville (2 min).
+// Les vagues de proximité sont respectées : le livreur le plus proche d'abord, puis la zone, puis la ville (délai réglé dans l'admin).
+// Courses Amachia Prime : alerte au livreur à qui la course est proposée, retirée si elle passe à un autre.
 // Clé d'envoi : secret FCM_SERVICE_ACCOUNT (compte de service Firebase, au format JSON).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
@@ -121,6 +122,23 @@ async function handle(req: Request): Promise<Response> {
 
   // alertes de commande : uniquement depuis la base de données
   if (!(await internalCall(req))) return json({ error: "Accès refusé" }, 403);
+  // course Amachia Prime proposée à un livreur : alerte sur ses téléphones (son et vibreur, écran verrouillé compris)
+  if (body?.kind === "prime_offer" || body?.kind === "prime_taken") {
+    const reqId = String(body?.request_id ?? "");
+    if (!/^[0-9a-f-]{36}$/.test(reqId)) return json({ error: "request_id manquant" }, 400);
+    if (body.kind === "prime_offer") {
+      const { data } = await db.rpc("courier_push_prime", { _req: reqId });
+      const t = data as { tokens: string[]; title: string; body: string } | null;
+      let sent = 0;
+      for (const tok of t?.tokens ?? []) if (await send(sa, tok, { kind: "new_order", order_id: reqId, title: t!.title, body: t!.body })) sent++;
+      return json({ ok: true, sent });
+    }
+    const courier = String(body?.courier_id ?? "");
+    if (!/^[0-9a-f-]{36}$/.test(courier)) return json({ error: "courier_id manquant" }, 400);
+    const { data } = await db.rpc("courier_push_tokens_of", { _courier: courier });
+    for (const tok of (data ?? []) as string[]) await send(sa, tok, { kind: "taken", order_id: reqId });
+    return json({ ok: true });
+  }
   const orderId = String(body?.order_id ?? "");
   if (!/^[0-9a-f-]{36}$/.test(orderId)) return json({ error: "order_id manquant" }, 400);
   if (body.kind === "taken" || body.kind === "cancelled") {
@@ -128,12 +146,15 @@ async function handle(req: Request): Promise<Response> {
     for (const tok of (data ?? []) as string[]) await send(sa, tok, { kind: String(body.kind), order_id: orderId });
     return json({ ok: true });
   }
-  // nouvelle commande : vague immédiate, puis à 46 s (zone 6 km) et à 2 min 1 s (toute la ville)
+  // nouvelle commande : vague immédiate, puis zone 6 km et toute la ville
   const job = (async () => {
     await wave(sa, orderId);
     const { data: o } = await db.from("courier_feed").select("created_at").eq("order_id", orderId).eq("kind", "new_order").order("created_at").limit(1).maybeSingle();
     const t0 = o ? new Date(o.created_at).getTime() : Date.now();
-    for (const at of [46_000, 121_000]) {
+    // vagues calées sur le délai d'acceptation réglé dans l'admin Prime (zone 6 km, puis toute la ville)
+    const { data: acc } = await db.rpc("courier_accept_seconds");
+    const A = Math.max(10, Number(acc) || 45);
+    for (const at of [(A + 1) * 1000, (Math.max(60, 2 * A) + 1) * 1000]) {
       const wait = t0 + at - Date.now();
       if (wait > 0) await sleep(wait);
       const { data: open } = await db.rpc("courier_push_open", { _order: orderId });

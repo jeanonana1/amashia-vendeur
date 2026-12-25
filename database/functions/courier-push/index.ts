@@ -46,7 +46,7 @@ async function send(sa: SA, token: string, data: Record<string, string>) {
   // nouvelle commande : notification affichée par Android lui-même (téléphone verrouillé, application fermée, même sur
   // les téléphones qui bloquent les messages invisibles), canal « Commandes Prime » avec la sonnerie Prime de 8 s.
   // Application ouverte : Prime reçoit le message et affiche sa propre barre « Nouvelle commande ».
-  const alert = data.kind === "new_order";
+  const alert = data.kind === "new_order" || data.kind === "device_alert";
   const android: Record<string, unknown> = { priority: "HIGH", ttl: "180s" };
   if (alert) android.notification = { channel_id: "prime-commandes-v3", sound: "prime_chime", tag: data.order_id, notification_priority: "PRIORITY_MAX", visibility: "PUBLIC", default_sound: false, default_vibrate_timings: false, vibrate_timings: VIBRATE };
   const message: Record<string, unknown> = { token, data, android };
@@ -155,6 +155,16 @@ async function handle(req: Request): Promise<Response> {
 
   // alertes de commande : uniquement depuis la base de données
   if (!(await internalCall(req))) return json({ error: "Accès refusé" }, 403);
+  // connexion du compte sur un autre téléphone : alerte « C'est moi / Ce n'est pas moi » sur le téléphone du livreur
+  if (body?.kind === "device_alert") {
+    const reqId = String(body?.request_id ?? "");
+    if (!/^[0-9a-f-]{36}$/.test(reqId)) return json({ error: "request_id manquant" }, 400);
+    const { data } = await db.rpc("courier_push_device", { _req: reqId });
+    const t = data as { tokens: string[]; title: string; body: string } | null;
+    let sent = 0;
+    for (const tok of t?.tokens ?? []) if (await send(sa, tok, { kind: "device_alert", order_id: reqId, title: t!.title, body: t!.body })) sent++;
+    return json({ ok: true, sent });
+  }
   // course Amachia Prime proposée à un livreur : alerte sur ses téléphones (son et vibreur, écran verrouillé compris)
   if (body?.kind === "prime_offer" || body?.kind === "prime_taken") {
     const reqId = String(body?.request_id ?? "");

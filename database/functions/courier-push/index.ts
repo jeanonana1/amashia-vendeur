@@ -39,15 +39,37 @@ async function accessToken(sa: SA) {
   cached = { token: d.access_token, exp: Date.now() + (d.expires_in ?? 3600) * 1000 };
   return cached.token;
 }
+// vibration de l'alerte (8 s) : 11 vibrations de 0,5 s séparées de 0,25 s, comme dans l'application
+const VIBRATE = ["0s", ...Array.from({ length: 21 }, (_, i) => (i % 2 === 0 ? "0.5s" : "0.25s"))];
+
 async function send(sa: SA, token: string, data: Record<string, string>) {
+  // nouvelle commande : notification affichée par Android lui-même (téléphone verrouillé, application fermée, même sur
+  // les téléphones qui bloquent les messages invisibles), canal « Commandes Prime » avec la sonnerie Prime de 8 s.
+  // Application ouverte : Prime reçoit le message et affiche sa propre barre « Nouvelle commande ».
+  const alert = data.kind === "new_order";
+  const android: Record<string, unknown> = { priority: "HIGH", ttl: "180s" };
+  if (alert) android.notification = { channel_id: "prime-commandes-v3", sound: "prime_chime", tag: data.order_id, notification_priority: "PRIORITY_MAX", visibility: "PUBLIC", default_sound: false, default_vibrate_timings: false, vibrate_timings: VIBRATE };
+  const message: Record<string, unknown> = { token, data, android };
+  if (alert) message.notification = { title: data.title || "📦 Nouvelle course près de vous", body: data.body || "Touchez pour accepter ou refuser." };
   const r = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
     method: "POST",
     headers: { Authorization: `Bearer ${await accessToken(sa)}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ message: { token, data, android: { priority: "HIGH", ttl: "180s" } } }),
+    body: JSON.stringify({ message }),
   });
   if (r.ok) return true;
   const t = await r.text();
-  if (r.status === 404 || /UNREGISTERED|INVALID_ARGUMENT/.test(t)) await db.rpc("courier_push_drop", { _token: token });
+  // format de notification refusé : nouvel essai en message simple (l'application joue elle-même la sonnerie)
+  if (alert && r.status === 400 && !/registration token|UNREGISTERED/i.test(t)) {
+    console.log("FCM notification refusée, envoi simple", t.slice(0, 200));
+    const r2 = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${await accessToken(sa)}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ message: { token, data, android: { priority: "HIGH", ttl: "180s" } } }),
+    });
+    if (r2.ok) return true;
+  }
+  // jeton retiré seulement quand Google confirme qu'il n'est plus valable
+  if (r.status === 404 || /UNREGISTERED|registration token is not a valid/i.test(t)) await db.rpc("courier_push_drop", { _token: token });
   console.log("FCM", r.status, t.slice(0, 200));
   return false;
 }
@@ -102,7 +124,18 @@ async function handle(req: Request): Promise<Response> {
         });
         tokens.push({ updated_at: t.updated_at, status: v.status, detail: v.ok ? "ok" : (await v.text()).slice(0, 160) });
       }
-      return json({ google_auth: true, project: sa.project_id, fcm_status: r.status, fcm: (await r.text()).slice(0, 200), tokens });
+      // format de l'alerte « nouvelle commande » (notification Android + sonnerie Prime) validé à blanc par Google
+      let alert_format: unknown = null;
+      if (toks?.length) {
+        const v = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
+          method: "POST", headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ validate_only: true, message: { token: (toks[0] as { token: string }).token, data: { kind: "new_order", order_id: "test" },
+            notification: { title: "Test", body: "Test" },
+            android: { priority: "HIGH", ttl: "180s", notification: { channel_id: "prime-commandes-v3", sound: "prime_chime", tag: "test", notification_priority: "PRIORITY_MAX", visibility: "PUBLIC", default_sound: false, default_vibrate_timings: false, vibrate_timings: VIBRATE } } } }),
+        });
+        alert_format = { status: v.status, detail: v.ok ? "ok" : (await v.text()).slice(0, 300) };
+      }
+      return json({ google_auth: true, project: sa.project_id, fcm_status: r.status, fcm: (await r.text()).slice(0, 200), tokens, alert_format });
     } catch (e) { return json({ google_auth: false, error: String((e as Error).message).slice(0, 300) }); }
   }
 

@@ -1,5 +1,6 @@
 // Fonction « tomtom » : fonds de carte TomTom pour les applications Amachia, sans jamais montrer la clé.
 //  GET  /tomtom/tile/{z}/{x}/{y}   → tuile de carte (PNG), gardée 7 jours en cache par le téléphone
+//  GET  /tomtom/config            → fond de carte à utiliser : « tomtom » si choisi dans l'admin ET clé valable, sinon « openfreemap »
 //  POST {action:"status"}          → clé enregistrée ? (et testée auprès de TomTom) : réservé aux administrateurs
 // Secret : TOMTOM_API_KEY (Supabase → Edge Functions → Secrets).
 // Seules les applications Amachia (app livreur, sites et admins) peuvent demander des tuiles.
@@ -12,12 +13,30 @@ const ORIGIN_OK = /^(capacitor:\/\/localhost|https?:\/\/localhost(:\d+)?|https:\
 const cors = (o: string | null) => ({ "Access-Control-Allow-Origin": o && ORIGIN_OK.test(o) ? o : "https://localhost", "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", Vary: "Origin" });
 const tile = (z: number, x: number, y: number) => `https://api.tomtom.com/map/1/tile/basic/main/${z}/${x}/${y}.png?key=${encodeURIComponent(KEY())}&view=Unified&language=fr-FR`;
 
+// clé testée auprès de TomTom (une tuile de Yaoundé), résultat gardé 10 minutes : jamais de carte vide si la clé manque ou est refusée
+let keyCheck: { ok: boolean; at: number; key: string } | null = null;
+async function keyWorks(): Promise<boolean> {
+  const k = KEY();
+  if (!k) return false;
+  if (keyCheck && keyCheck.key === k && Date.now() - keyCheck.at < 600_000) return keyCheck.ok;
+  const r = await fetch(tile(12, 2178, 2004)).catch(() => null);
+  keyCheck = { ok: !!r?.ok, at: Date.now(), key: k };
+  return keyCheck.ok;
+}
+
 Deno.serve(async (req) => {
   const origin = req.headers.get("origin");
   const h = cors(origin);
   if (req.method === "OPTIONS") return new Response(null, { headers: h });
   const url = new URL(req.url);
   const m = url.pathname.match(/\/tomtom\/tile\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})(?:\.png)?$/);
+
+  if (req.method === "GET" && /\/tomtom\/config$/.test(url.pathname)) {
+    const json = (b: unknown) => new Response(JSON.stringify(b), { headers: { ...h, "Content-Type": "application/json", "Cache-Control": "public, max-age=300" } });
+    const { data } = await createClient(URL_, ANON, { auth: { persistSession: false } }).rpc("map_config");
+    const wanted = (data as { provider?: string } | null)?.provider === "tomtom";
+    return json({ provider: wanted && await keyWorks() ? "tomtom" : "openfreemap" });
+  }
 
   if (req.method === "GET" && m) {
     // tuiles : uniquement pour les applications Amachia (le navigateur envoie toujours l'origine ou la page d'appel)

@@ -8,6 +8,7 @@
 //  POST {action:"send", to, cc?, subject, html, threadId?, inReplyTo?, references?}
 //  POST {action:"modify", id, add?, remove?}      → lu / non lu, archiver, corbeille, important
 //  POST {action:"labels"}                         → dossiers et nombre de non lus
+//  POST {action:"markAllRead", label?}            → tous les e-mails non lus du dossier marqués comme lus
 //  POST {action:"disconnect"}
 // Chaque action est réservée aux administrateurs ayant la section « Messagerie » (vérifié par la base, double authentification comprise).
 // Secrets : GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET.
@@ -160,6 +161,22 @@ Deno.serve(async (req) => {
       ];
       const sent = await gm(t.token, "/messages/send", { method: "POST", body: JSON.stringify({ raw: b64url(lines.join("\r\n")), ...(b.threadId ? { threadId: b.threadId } : {}) }) });
       return json({ ok: true, id: sent.id });
+    }
+    if (b.action === "markAllRead") {
+      // par lots de 500 (limite Gmail : 1000 par appel), 20 lots au plus par clic
+      const label = String(b.label ?? "INBOX");
+      let done = 0;
+      for (let i = 0; i < 20; i++) {
+        const q = new URLSearchParams({ maxResults: "500", labelIds: "UNREAD" });
+        q.append("labelIds", label);
+        const l = await gm(t.token, `/messages?${q}`);
+        const ids = (l.messages ?? []).map((m: { id: string }) => m.id);
+        if (!ids.length) break;
+        await gm(t.token, "/messages/batchModify", { method: "POST", body: JSON.stringify({ ids, removeLabelIds: ["UNREAD"] }) });
+        done += ids.length;
+        if (ids.length < 500) break;
+      }
+      return json({ ok: true, count: done });
     }
     if (b.action === "modify") {
       if (b.trash) { await gm(t.token, `/messages/${encodeURIComponent(b.id)}/trash`, { method: "POST" }); return json({ ok: true }); }

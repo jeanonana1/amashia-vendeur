@@ -1,0 +1,48 @@
+// Fonction « tomtom » : fonds de carte TomTom pour les applications Amachia, sans jamais montrer la clé.
+//  GET  /tomtom/tile/{z}/{x}/{y}   → tuile de carte (PNG), gardée 7 jours en cache par le téléphone
+//  POST {action:"status"}          → clé enregistrée ? (et testée auprès de TomTom) : réservé aux administrateurs
+// Secret : TOMTOM_API_KEY (Supabase → Edge Functions → Secrets).
+// Seules les applications Amachia (app livreur, sites et admins) peuvent demander des tuiles.
+import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+
+const URL_ = Deno.env.get("SUPABASE_URL")!;
+const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
+const KEY = () => Deno.env.get("TOMTOM_API_KEY") ?? "";
+const ORIGIN_OK = /^(capacitor:\/\/localhost|https?:\/\/localhost(:\d+)?|https:\/\/([a-z0-9-]+\.)?amachia\.com|https:\/\/amash[a-z0-9-]*\.vercel\.app|https:\/\/amach[a-z0-9-]*\.vercel\.app)$/;
+const cors = (o: string | null) => ({ "Access-Control-Allow-Origin": o && ORIGIN_OK.test(o) ? o : "https://localhost", "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", Vary: "Origin" });
+const tile = (z: number, x: number, y: number) => `https://api.tomtom.com/map/1/tile/basic/main/${z}/${x}/${y}.png?key=${encodeURIComponent(KEY())}&view=Unified&language=fr-FR`;
+
+Deno.serve(async (req) => {
+  const origin = req.headers.get("origin");
+  const h = cors(origin);
+  if (req.method === "OPTIONS") return new Response(null, { headers: h });
+  const url = new URL(req.url);
+  const m = url.pathname.match(/\/tomtom\/tile\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})(?:\.png)?$/);
+
+  if (req.method === "GET" && m) {
+    // tuiles : uniquement pour les applications Amachia (le navigateur envoie toujours l'origine ou la page d'appel)
+    const ref = origin ?? (() => { try { return new URL(req.headers.get("referer") ?? "").origin; } catch { return null; } })();
+    if (!ref || !ORIGIN_OK.test(ref)) return new Response("Accès refusé", { status: 403, headers: h });
+    if (!KEY()) return new Response("Clé TomTom absente", { status: 503, headers: h });
+    const [z, x, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    if (z > 22 || x >= 2 ** z || y >= 2 ** z) return new Response("Tuile invalide", { status: 400, headers: h });
+    const r = await fetch(tile(z, x, y));
+    if (!r.ok) return new Response("Tuile indisponible", { status: r.status === 403 ? 502 : r.status, headers: h });
+    return new Response(r.body, { headers: { ...h, "Content-Type": "image/png", "Cache-Control": "public, max-age=604800, immutable" } });
+  }
+
+  if (req.method === "POST") {
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...h, "Content-Type": "application/json" } });
+    const asUser = createClient(URL_, ANON, { global: { headers: { Authorization: req.headers.get("authorization") ?? "" } }, auth: { persistSession: false } });
+    const { error } = await asUser.rpc("admin_map_settings", { _provider: null });
+    if (error) return json({ error: "Accès réservé aux administrateurs." }, 403);
+    const b = await req.json().catch(() => ({}));
+    if (b?.action === "status") {
+      if (!KEY()) return json({ configured: false, working: false });
+      const r = await fetch(tile(12, 2178, 2004)).catch(() => null); // Yaoundé
+      return json({ configured: true, working: !!r?.ok, http: r?.status ?? null });
+    }
+    return json({ error: "Action inconnue." }, 400);
+  }
+  return new Response("Introuvable", { status: 404, headers: h });
+});

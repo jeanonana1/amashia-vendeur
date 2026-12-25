@@ -26,13 +26,18 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 const b64url = (s: string) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fromB64url = (s: string) => { try { return decodeURIComponent(escape(atob(s.replace(/-/g, "+").replace(/_/g, "/")))); } catch { try { return atob(s.replace(/-/g, "+").replace(/_/g, "/")); } catch { return ""; } } };
 
+// accès retiré ou expiré côté Google (mot de passe changé, accès révoqué, application Google en mode « Test » : 7 jours)
+class Expired extends Error { constructor() { super("L'accès à la boîte Gmail a expiré : cliquez sur « Reconnecter mon compte Gmail »."); } }
 async function token(): Promise<{ token: string; email: string } | null> {
   const { data: m } = await db.from("admin_mailboxes").select("*").eq("provider", "gmail").order("updated_at", { ascending: false }).limit(1).maybeSingle();
   if (!m) return null;
   if (m.access_token && m.token_expires_at && new Date(m.token_expires_at).getTime() > Date.now() + 60_000) return { token: m.access_token, email: m.email };
   const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", body: new URLSearchParams({ client_id: env("GOOGLE_CLIENT_ID"), client_secret: env("GOOGLE_CLIENT_SECRET"), refresh_token: m.refresh_token, grant_type: "refresh_token" }) });
   const d = await r.json();
-  if (!d.access_token) throw new Error(d.error === "invalid_grant" ? "L'accès à la boîte Gmail a expiré ou a été retiré : reconnectez-la." : (d.error_description ?? "Connexion Google impossible."));
+  if (!d.access_token) {
+    if (d.error === "invalid_grant") throw new Expired();
+    throw new Error(d.error_description ?? "Connexion Google impossible.");
+  }
   await db.from("admin_mailboxes").update({ access_token: d.access_token, token_expires_at: new Date(Date.now() + d.expires_in * 1000).toISOString(), updated_at: new Date().toISOString() }).eq("id", m.id);
   return { token: d.access_token, email: m.email };
 }
@@ -89,7 +94,10 @@ Deno.serve(async (req) => {
 
     if (b.action === "status") {
       const { data: m } = await db.from("admin_mailboxes").select("email, updated_at").limit(1).maybeSingle();
-      return json({ configured: ok, email: m?.email ?? null });
+      // accès encore valable ? (sinon l'admin propose directement de reconnecter la boîte)
+      let expired = false;
+      if (m && ok) { try { await token(); } catch (e) { expired = e instanceof Expired; } }
+      return json({ configured: ok, email: m?.email ?? null, expired });
     }
     if (b.action === "start") {
       if (!ok) return json({ error: "La connexion Gmail n'est pas encore activée : il manque les codes Google (GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET).", not_configured: true }, 503);
@@ -160,6 +168,7 @@ Deno.serve(async (req) => {
     }
     return json({ error: "Action inconnue." }, 400);
   } catch (e) {
+    if (e instanceof Expired) return json({ error: e.message, expired: true }, 401);
     return json({ error: String((e as Error).message ?? e) }, 500);
   }
 });

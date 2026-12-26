@@ -15,7 +15,8 @@ const ORIGIN_OK = /^(capacitor:\/\/localhost|https?:\/\/localhost(:\d+)?|https:\
 const cors = (o: string | null) => ({ "Access-Control-Allow-Origin": o && ORIGIN_OK.test(o) ? o : "https://localhost", "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", Vary: "Origin" });
 // les clés peuvent être limitées à des adresses dans Mapbox : le serveur se présente comme amachia.com
 const MB_HEADERS = { Referer: "https://amachia.com/", Origin: "https://amachia.com" };
-const tileUrl = (key: string, z: number, x: number, y: number) => `https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/${z}/${x}/${y}?access_token=${encodeURIComponent(key)}`;
+// « hd » : tuile haute définition (@2x) pour les écrans de téléphone, sinon les noms des lieux sont flous
+const tileUrl = (key: string, z: number, x: number, y: number, hd = false) => `https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/${z}/${x}/${y}${hd ? "@2x" : ""}?access_token=${encodeURIComponent(key)}`;
 const okRef = (req: Request, origin: string | null) => { const ref = origin ?? (() => { try { return new URL(req.headers.get("referer") ?? "").origin; } catch { return null; } })(); return !!ref && ORIGIN_OK.test(ref); };
 const why = async (r: Response | null) => (r && !r.ok ? ((await r.json().catch(() => null))?.message ?? `HTTP ${r.status}`) : null);
 
@@ -53,13 +54,13 @@ Deno.serve(async (req) => {
     return json({ provider, routing: provider === "mapbox" ? "mapbox" : "auto" }, 200, { "Cache-Control": "public, max-age=300" });
   }
 
-  const m = url.pathname.match(/\/mapbox\/tile\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})$/);
+  const m = url.pathname.match(/\/mapbox\/tile\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})(@2x)?$/);
   if (req.method === "GET" && m) {
     if (!okRef(req, origin)) return new Response("Accès refusé", { status: 403, headers: h });
     if (!key) return new Response("Clé Mapbox absente", { status: 503, headers: h });
     const [z, x, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
     if (z > 22 || x >= 2 ** z || y >= 2 ** z) return new Response("Tuile invalide", { status: 400, headers: h });
-    const r = await fetch(tileUrl(key, z, x, y), { headers: MB_HEADERS });
+    const r = await fetch(tileUrl(key, z, x, y, !!m[4]), { headers: MB_HEADERS });
     if (!r.ok) return new Response("Tuile indisponible", { status: r.status === 401 || r.status === 403 ? 502 : r.status, headers: h });
     return new Response(r.body, { headers: { ...h, "Content-Type": r.headers.get("content-type") ?? "image/jpeg", "Cache-Control": "public, max-age=604800, immutable" } });
   }

@@ -2,7 +2,8 @@
 //  GET  /tomtom/tile/{z}/{x}/{y}   → tuile de carte (PNG), gardée 7 jours en cache par le téléphone
 //  GET  /tomtom/config            → fond de carte à utiliser : « tomtom » si choisi dans l'admin ET clé valable, sinon « openfreemap »
 //  POST {action:"status"}          → clé enregistrée ? (et testée auprès de TomTom) : réservé aux administrateurs
-// Secret : TOMTOM_API_KEY (Supabase → Edge Functions → Secrets).
+// Secret : TOMTOM_API_KEY (Supabase → Edge Functions → Secrets), utilisée uniquement ici, côté serveur.
+// (TOMTOM_API_KEY_SECRET n'est pas nécessaire aux cartes : elle reste dans les secrets, jamais envoyée aux applications.)
 // Seules les applications Amachia (app livreur, sites et admins) peuvent demander des tuiles.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
@@ -11,6 +12,8 @@ const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 const KEY = () => Deno.env.get("TOMTOM_API_KEY") ?? "";
 const ORIGIN_OK = /^(capacitor:\/\/localhost|https?:\/\/localhost(:\d+)?|https:\/\/([a-z0-9-]+\.)?amachia\.com|https:\/\/amash[a-z0-9-]*\.vercel\.app|https:\/\/amach[a-z0-9-]*\.vercel\.app)$/;
 const cors = (o: string | null) => ({ "Access-Control-Allow-Origin": o && ORIGIN_OK.test(o) ? o : "https://localhost", "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", Vary: "Origin" });
+// la clé peut être limitée à des domaines dans TomTom : le serveur se présente comme amachia.com
+const TT_HEADERS = { Referer: "https://amachia.com/", Origin: "https://amachia.com" };
 const tile = (z: number, x: number, y: number) => `https://api.tomtom.com/map/1/tile/basic/main/${z}/${x}/${y}.png?key=${encodeURIComponent(KEY())}&view=Unified&language=fr-FR`;
 
 // clé testée auprès de TomTom (une tuile de Yaoundé), résultat gardé 10 minutes : jamais de carte vide si la clé manque ou est refusée
@@ -18,8 +21,8 @@ let keyCheck: { ok: boolean; at: number; key: string } | null = null;
 async function keyWorks(): Promise<boolean> {
   const k = KEY();
   if (!k) return false;
-  if (keyCheck && keyCheck.key === k && Date.now() - keyCheck.at < 600_000) return keyCheck.ok;
-  const r = await fetch(tile(12, 2178, 2004)).catch(() => null);
+  if (keyCheck && keyCheck.key === k && Date.now() - keyCheck.at < (keyCheck.ok ? 600_000 : 60_000)) return keyCheck.ok; // refus revérifié chaque minute
+  const r = await fetch(tile(12, 2178, 2004), { headers: TT_HEADERS }).catch(() => null);
   keyCheck = { ok: !!r?.ok, at: Date.now(), key: k };
   return keyCheck.ok;
 }
@@ -45,7 +48,7 @@ Deno.serve(async (req) => {
     if (!KEY()) return new Response("Clé TomTom absente", { status: 503, headers: h });
     const [z, x, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
     if (z > 22 || x >= 2 ** z || y >= 2 ** z) return new Response("Tuile invalide", { status: 400, headers: h });
-    const r = await fetch(tile(z, x, y));
+    const r = await fetch(tile(z, x, y), { headers: TT_HEADERS });
     if (!r.ok) return new Response("Tuile indisponible", { status: r.status === 403 ? 502 : r.status, headers: h });
     return new Response(r.body, { headers: { ...h, "Content-Type": "image/png", "Cache-Control": "public, max-age=604800, immutable" } });
   }
@@ -58,8 +61,10 @@ Deno.serve(async (req) => {
     const b = await req.json().catch(() => ({}));
     if (b?.action === "status") {
       if (!KEY()) return json({ configured: false, working: false });
-      const r = await fetch(tile(12, 2178, 2004)).catch(() => null); // Yaoundé
-      return json({ configured: true, working: !!r?.ok, http: r?.status ?? null });
+      const r = await fetch(tile(12, 2178, 2004), { headers: TT_HEADERS }).catch(() => null); // Yaoundé
+      // raison du refus éventuel (sans jamais renvoyer la clé) : domaine non autorisé, produit non activé…
+      const reason = r && !r.ok ? ((await r.json().catch(() => null))?.detailedError?.code ?? null) : null;
+      return json({ configured: true, working: !!r?.ok, http: r?.status ?? null, reason });
     }
     return json({ error: "Action inconnue." }, 400);
   }

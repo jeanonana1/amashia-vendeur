@@ -1,30 +1,33 @@
-// Fonction « mapbox » : carte et itinéraires Mapbox pour l'application livreur, sans jamais montrer le jeton.
-//  GET  /mapbox/config            → fond de carte de l'app livreur : « mapbox » si choisi dans l'admin ET jeton valable, sinon TomTom / OpenFreeMap
-//  GET  /mapbox/tile/{z}/{x}/{y}   → tuile du style Mapbox « Streets » (toutes les rues), gardée 7 jours en cache
+// Fonction « mapbox » : cartes et itinéraires Mapbox pour l'application livreur et les sites web, sans jamais montrer les clés.
+//  Clés (secrets Supabase) : MAPBOX_API_KEY_APP pour l'application livreur, MAPBOX_API_KEY_WEB pour les sites web (paramètre ?for=web).
+//  GET  /mapbox/config[?for=web]          → fond de carte : « mapbox » si choisi dans l'admin ET clé valable, sinon TomTom / OpenFreeMap
+//  GET  /mapbox/tile/{z}/{x}/{y}[?for=web] → tuile du style Mapbox « Streets » (toutes les rues), gardée 7 jours en cache
 //  GET  /mapbox/route?from=lng,lat&to=lng,lat → itinéraire le plus rapide avec le trafic (Directions « driving-traffic »), étapes en français
-//  POST {action:"status"}          → jeton enregistré ? carte et itinéraires acceptés par Mapbox ? (administrateurs)
-// Secret : MAPBOX_ACCESS_TOKEN (Supabase → Edge Functions → Secrets), utilisé uniquement ici, côté serveur.
+//  POST {action:"status"}                 → clés enregistrées ? cartes et itinéraires acceptés par Mapbox ? (administrateurs)
+// Les clés sont utilisées uniquement ici, côté serveur (MAPBOX_ACCESS_TOKEN reste accepté en secours pour l'application).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
-const TOKEN = () => (Deno.env.get("MAPBOX_ACCESS_TOKEN") ?? "").trim();
+const APP_KEY = () => (Deno.env.get("MAPBOX_API_KEY_APP") ?? Deno.env.get("MAPBOX_ACCESS_TOKEN") ?? "").trim();
+const WEB_KEY = () => (Deno.env.get("MAPBOX_API_KEY_WEB") ?? "").trim() || APP_KEY();
 const ORIGIN_OK = /^(capacitor:\/\/localhost|https?:\/\/localhost(:\d+)?|https:\/\/([a-z0-9-]+\.)?amachia\.com|https:\/\/amash[a-z0-9-]*\.vercel\.app|https:\/\/amach[a-z0-9-]*\.vercel\.app)$/;
 const cors = (o: string | null) => ({ "Access-Control-Allow-Origin": o && ORIGIN_OK.test(o) ? o : "https://localhost", "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", Vary: "Origin" });
-// le jeton peut être limité à des adresses dans Mapbox : le serveur se présente comme amachia.com
+// les clés peuvent être limitées à des adresses dans Mapbox : le serveur se présente comme amachia.com
 const MB_HEADERS = { Referer: "https://amachia.com/", Origin: "https://amachia.com" };
-const tileUrl = (z: number, x: number, y: number) => `https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/${z}/${x}/${y}?access_token=${encodeURIComponent(TOKEN())}`;
+const tileUrl = (key: string, z: number, x: number, y: number) => `https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/${z}/${x}/${y}?access_token=${encodeURIComponent(key)}`;
 const okRef = (req: Request, origin: string | null) => { const ref = origin ?? (() => { try { return new URL(req.headers.get("referer") ?? "").origin; } catch { return null; } })(); return !!ref && ORIGIN_OK.test(ref); };
+const why = async (r: Response | null) => (r && !r.ok ? ((await r.json().catch(() => null))?.message ?? `HTTP ${r.status}`) : null);
 
-// jeton testé auprès de Mapbox (une tuile de Yaoundé) : validité gardée 10 min, refus revérifié chaque minute
-let check: { ok: boolean; at: number; t: string } | null = null;
-async function tokenWorks(): Promise<boolean> {
-  const t = TOKEN();
-  if (!t) return false;
-  if (check && check.t === t && Date.now() - check.at < (check.ok ? 600_000 : 60_000)) return check.ok;
-  const r = await fetch(tileUrl(12, 2178, 2004), { headers: MB_HEADERS }).catch(() => null);
-  check = { ok: !!r?.ok, at: Date.now(), t };
-  return check.ok;
+// clé testée auprès de Mapbox (une tuile de Yaoundé) : validité gardée 10 min, refus revérifié chaque minute
+const checks = new Map<string, { ok: boolean; at: number }>();
+async function keyWorks(key: string): Promise<boolean> {
+  if (!key) return false;
+  const c = checks.get(key);
+  if (c && Date.now() - c.at < (c.ok ? 600_000 : 60_000)) return c.ok;
+  const r = await fetch(tileUrl(key, 12, 2178, 2004), { headers: MB_HEADERS }).catch(() => null);
+  checks.set(key, { ok: !!r?.ok, at: Date.now() });
+  return !!r?.ok;
 }
 
 Deno.serve(async (req) => {
@@ -32,14 +35,17 @@ Deno.serve(async (req) => {
   const h = cors(origin);
   if (req.method === "OPTIONS") return new Response(null, { headers: h });
   const url = new URL(req.url);
+  const web = url.searchParams.get("for") === "web";
+  const key = web ? WEB_KEY() : APP_KEY();
   const json = (b: unknown, status = 200, extra: Record<string, string> = {}) => new Response(JSON.stringify(b), { status, headers: { ...h, "Content-Type": "application/json", ...extra } });
 
   if (req.method === "GET" && /\/mapbox\/config$/.test(url.pathname)) {
     const { data } = await createClient(URL_, ANON, { auth: { persistSession: false } }).rpc("map_config");
     const cfg = (data ?? {}) as { provider?: string; courier_provider?: string };
+    const wanted = web ? cfg.provider : cfg.courier_provider;
     let provider = "openfreemap";
-    if (cfg.courier_provider === "mapbox" && await tokenWorks()) provider = "mapbox";
-    else if (cfg.courier_provider !== "openfreemap") {
+    if (wanted === "mapbox" && await keyWorks(key)) provider = "mapbox";
+    else if (wanted !== "openfreemap") {
       // secours : TomTom si sa clé est valable (vérifiée par la fonction « tomtom »)
       const t = await fetch(`${URL_}/functions/v1/tomtom/config?v=${Math.floor(Date.now() / 60000)}`).then((r) => r.json()).catch(() => null) as { provider?: string } | null;
       if (t?.provider === "tomtom") provider = "tomtom";
@@ -50,23 +56,23 @@ Deno.serve(async (req) => {
   const m = url.pathname.match(/\/mapbox\/tile\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})$/);
   if (req.method === "GET" && m) {
     if (!okRef(req, origin)) return new Response("Accès refusé", { status: 403, headers: h });
-    if (!TOKEN()) return new Response("Jeton Mapbox absent", { status: 503, headers: h });
+    if (!key) return new Response("Clé Mapbox absente", { status: 503, headers: h });
     const [z, x, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
     if (z > 22 || x >= 2 ** z || y >= 2 ** z) return new Response("Tuile invalide", { status: 400, headers: h });
-    const r = await fetch(tileUrl(z, x, y), { headers: MB_HEADERS });
+    const r = await fetch(tileUrl(key, z, x, y), { headers: MB_HEADERS });
     if (!r.ok) return new Response("Tuile indisponible", { status: r.status === 401 || r.status === 403 ? 502 : r.status, headers: h });
     return new Response(r.body, { headers: { ...h, "Content-Type": r.headers.get("content-type") ?? "image/jpeg", "Cache-Control": "public, max-age=604800, immutable" } });
   }
 
   if (req.method === "GET" && /\/mapbox\/route$/.test(url.pathname)) {
     if (!okRef(req, origin)) return new Response("Accès refusé", { status: 403, headers: h });
-    if (!TOKEN()) return json({ error: "Jeton Mapbox absent" }, 503);
+    if (!key) return json({ error: "Clé Mapbox absente" }, 503);
     const pt = (v: string | null) => { const [lng, lat] = (v ?? "").split(",").map(Number); return Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [lng, lat] : null; };
     const a = pt(url.searchParams.get("from")), b = pt(url.searchParams.get("to"));
     if (!a || !b) return json({ error: "Points invalides" }, 400);
-    const q = new URLSearchParams({ geometries: "geojson", overview: "full", steps: "true", language: "fr", alternatives: "false", access_token: TOKEN() });
+    const q = new URLSearchParams({ geometries: "geojson", overview: "full", steps: "true", language: "fr", alternatives: "false", access_token: key });
     const r = await fetch(`https://api.mapbox.com/directions/v5/mapbox/driving-traffic/${a[0]},${a[1]};${b[0]},${b[1]}?${q}`, { headers: MB_HEADERS }).catch(() => null);
-    if (!r?.ok) return json({ error: "Itinéraire Mapbox indisponible", http: r?.status ?? null, reason: r ? ((await r.json().catch(() => null))?.message ?? null) : null }, 502);
+    if (!r?.ok) return json({ error: "Itinéraire Mapbox indisponible", http: r?.status ?? null, reason: await why(r) }, 502);
     // deno-lint-ignore no-explicit-any
     const d: any = await r.json();
     const rt = d?.routes?.[0];
@@ -82,13 +88,14 @@ Deno.serve(async (req) => {
     if (error) return json({ error: "Accès réservé aux administrateurs." }, 403);
     const b = await req.json().catch(() => ({}));
     if (b?.action === "status") {
-      if (!TOKEN()) return json({ configured: false, tiles: false, routing: false });
-      const [t, d] = await Promise.all([
-        fetch(tileUrl(12, 2178, 2004), { headers: MB_HEADERS }).catch(() => null),
-        fetch(`https://api.mapbox.com/directions/v5/mapbox/driving-traffic/11.5021,3.848;11.518,3.87?overview=false&access_token=${encodeURIComponent(TOKEN())}`, { headers: MB_HEADERS }).catch(() => null),
+      const app = APP_KEY(), webKey = (Deno.env.get("MAPBOX_API_KEY_WEB") ?? "").trim();
+      const [t, d, w] = await Promise.all([
+        app ? fetch(tileUrl(app, 12, 2178, 2004), { headers: MB_HEADERS }).catch(() => null) : Promise.resolve(null),
+        app ? fetch(`https://api.mapbox.com/directions/v5/mapbox/driving-traffic/11.5021,3.848;11.518,3.87?overview=false&access_token=${encodeURIComponent(app)}`, { headers: MB_HEADERS }).catch(() => null) : Promise.resolve(null),
+        webKey ? fetch(tileUrl(webKey, 12, 2178, 2004), { headers: MB_HEADERS }).catch(() => null) : Promise.resolve(null),
       ]);
-      const why = async (r: Response | null) => (r && !r.ok ? ((await r.json().catch(() => null))?.message ?? `HTTP ${r.status}`) : null);
-      return json({ configured: true, secret_token: TOKEN().startsWith("sk."), tiles: !!t?.ok, routing: !!d?.ok, tiles_reason: await why(t), routing_reason: await why(d) });
+      return json({ configured: !!app, secret_token: app.startsWith("sk."), tiles: !!t?.ok, routing: !!d?.ok, tiles_reason: await why(t), routing_reason: await why(d),
+        web_configured: !!webKey, web_tiles: !!w?.ok, web_reason: await why(w) });
     }
     return json({ error: "Action inconnue." }, 400);
   }

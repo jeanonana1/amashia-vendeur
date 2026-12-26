@@ -1,5 +1,6 @@
 // Fonction « tomtom » : fonds de carte TomTom pour les applications Amachia, sans jamais montrer la clé.
 //  GET  /tomtom/tile/{z}/{x}/{y}   → tuile de carte (PNG), gardée 7 jours en cache par le téléphone
+//  GET  /tomtom/route?from=lng,lat&to=lng,lat → itinéraire le plus rapide à moto, trafic en temps réel (instructions en français)
 //  GET  /tomtom/config            → fond de carte à utiliser : « tomtom » si choisi dans l'admin ET clé valable, sinon « openfreemap »
 //  POST {action:"status"}          → clé enregistrée ? (et testée auprès de TomTom) : réservé aux administrateurs
 // Secret : TOMTOM_API_KEY (Supabase → Edge Functions → Secrets), utilisée uniquement ici, côté serveur.
@@ -39,6 +40,29 @@ Deno.serve(async (req) => {
     const { data } = await createClient(URL_, ANON, { auth: { persistSession: false } }).rpc("map_config");
     const wanted = (data as { provider?: string } | null)?.provider === "tomtom";
     return json({ provider: wanted && await keyWorks() ? "tomtom" : "openfreemap" });
+  }
+
+  if (req.method === "GET" && /\/tomtom\/route$/.test(url.pathname)) {
+    const ref = origin ?? (() => { try { return new URL(req.headers.get("referer") ?? "").origin; } catch { return null; } })();
+    if (!ref || !ORIGIN_OK.test(ref)) return new Response("Accès refusé", { status: 403, headers: h });
+    if (!KEY()) return new Response("Clé TomTom absente", { status: 503, headers: h });
+    const pt = (v: string | null) => { const [lng, lat] = (v ?? "").split(",").map(Number); return Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lng, lat } : null; };
+    const a = pt(url.searchParams.get("from")), b = pt(url.searchParams.get("to"));
+    if (!a || !b) return new Response("Points invalides", { status: 400, headers: h });
+    const mode = url.searchParams.get("mode") === "car" ? "car" : "motorcycle";
+    const q = new URLSearchParams({ key: KEY(), traffic: "true", routeType: "fastest", travelMode: mode, instructionsType: "text", language: "fr-FR", routeRepresentation: "polyline", computeTravelTimeFor: "all" });
+    const r = await fetch(`https://api.tomtom.com/routing/1/calculateRoute/${a.lat},${a.lng}:${b.lat},${b.lng}/json?${q}`, { headers: TT_HEADERS }).catch(() => null);
+    if (!r?.ok) return new Response(JSON.stringify({ error: "Itinéraire TomTom indisponible", http: r?.status ?? null, reason: r ? ((await r.json().catch(() => null))?.detailedError?.code ?? null) : null }), { status: 502, headers: { ...h, "Content-Type": "application/json" } });
+    // deno-lint-ignore no-explicit-any
+    const d: any = await r.json();
+    const rt = d?.routes?.[0];
+    if (!rt) return new Response(JSON.stringify({ error: "Aucun itinéraire" }), { status: 404, headers: { ...h, "Content-Type": "application/json" } });
+    // format compact : points [lng, lat], durée avec trafic, instructions (position sur le trajet, manœuvre, rue, texte français)
+    const coords = rt.legs.flatMap((l: { points: { latitude: number; longitude: number }[] }) => l.points.map((p) => [Math.round(p.longitude * 1e6) / 1e6, Math.round(p.latitude * 1e6) / 1e6]));
+    const steps = (rt.guidance?.instructions ?? []).map((i: { routeOffsetInMeters: number; travelTimeInSeconds: number; point: { latitude: number; longitude: number }; maneuver: string; street?: string; message?: string; roundaboutExitNumber?: number }) => ({
+      at: i.routeOffsetInMeters, time: i.travelTimeInSeconds, location: [i.point.longitude, i.point.latitude], maneuver: i.maneuver, street: i.street ?? "", message: i.message ?? "", exit: i.roundaboutExitNumber ?? null }));
+    return new Response(JSON.stringify({ coords, distance: rt.summary.lengthInMeters, duration: rt.summary.travelTimeInSeconds, traffic_delay: rt.summary.trafficDelayInSeconds ?? 0, steps }),
+      { headers: { ...h, "Content-Type": "application/json", "Cache-Control": "no-store" } });
   }
 
   if (req.method === "GET" && m) {

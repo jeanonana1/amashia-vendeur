@@ -230,7 +230,7 @@ function BoutiquePage() {
             <div className="flex flex-wrap items-center gap-3">
               <h2 className="text-2xl font-extrabold truncate">{profile?.shop_name || form.shop_name}</h2>
               {stats?.shop && (
-                <a href={`${MARKETPLACE_URL}/seller/${stats.shop.slug}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-full bg-primary/15 px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/25">
+                <a href={`${MARKETPLACE_URL}/boutique/${stats.shop.slug}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-full bg-primary/15 px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/25">
                   Voir sur Amachia <ExternalLink size={12} />
                 </a>
               )}

@@ -103,7 +103,7 @@ function DashboardOverview() {
             <div className="flex flex-wrap gap-2">
               <Link to="/dashboard/produits/ajouter" className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-bold text-black hover:bg-[#ff7a1f]"><Plus size={16} />Ajouter un produit</Link>
               <Link to="/dashboard/commandes" className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border bg-card px-4 text-sm font-semibold hover:bg-secondary"><ShoppingCart size={15} />Commandes</Link>
-              {stats?.shop && <a href={`${MARKETPLACE_URL}/seller/${stats.shop.slug}`} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border bg-card px-4 text-sm font-semibold hover:bg-secondary">Ma boutique <ExternalLink size={13} /></a>}
+              {stats?.shop && <a href={`${MARKETPLACE_URL}/boutique/${stats.shop.slug}`} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border bg-card px-4 text-sm font-semibold hover:bg-secondary">Ma boutique <ExternalLink size={13} /></a>}
             </div>
           </div>
         </div>

@@ -218,12 +218,12 @@ function AdsCard({ title, color, badge, r, period, loading }: { title: string; c
 }
 
 const PLATFORMS = [
-  { id: "fb-ads", label: "Facebook Ads", source: "facebook", medium: "paid" },
-  { id: "ig-ads", label: "Instagram Ads", source: "instagram", medium: "paid" },
-  { id: "tt-ads", label: "TikTok Ads", source: "tiktok", medium: "paid" },
-  { id: "fb-post", label: "Publication Facebook (gratuite)", source: "facebook", medium: "social" },
-  { id: "tt-post", label: "Vidéo TikTok (gratuite)", source: "tiktok", medium: "social" },
-  { id: "wa", label: "WhatsApp (statut, groupe)", source: "whatsapp", medium: "social" },
+  { id: "fb-ads", label: "Facebook Ads", source: "facebook", medium: "paid", code: "fba" },
+  { id: "ig-ads", label: "Instagram Ads", source: "instagram", medium: "paid", code: "iga" },
+  { id: "tt-ads", label: "TikTok Ads", source: "tiktok", medium: "paid", code: "tta" },
+  { id: "fb-post", label: "Publication Facebook (gratuite)", source: "facebook", medium: "social", code: "fb" },
+  { id: "tt-post", label: "Vidéo TikTok (gratuite)", source: "tiktok", medium: "social", code: "tt" },
+  { id: "wa", label: "WhatsApp (statut, groupe)", source: "whatsapp", medium: "social", code: "wa" },
 ] as const;
 
 function CampaignLink() {
@@ -253,11 +253,13 @@ function CampaignLink() {
 
   const url = useMemo(() => {
     const p = PLATFORMS.find((x) => x.id === platform)!;
-    const path = target === "shop" ? (shopSlug ? `/seller/${shopSlug}` : "") : `/product/${target}`;
+    // lien court : adresse de la boutique (d'après le nom de la boutique) + code de la plateforme (?src=fba)
+    const path = target === "shop" ? (shopSlug ? `/boutique/${shopSlug}` : "") : `/product/${target}`;
     if (!path) return "";
-    const q = new URLSearchParams({ utm_source: p.source, utm_medium: p.medium });
-    if (name.trim()) q.set("utm_campaign", name.trim().slice(0, 80));
-    return `${MARKETPLACE_URL}${path}?${q.toString()}`;
+    const q = new URLSearchParams({ src: p.code });
+    const camp = name.trim().slice(0, 80);
+    if (camp) q.set("c", camp);
+    return `${MARKETPLACE_URL.replace(/^https?:\/\//, "https://")}${path}?${q.toString().replace(/\+/g, "%20")}`;
   }, [target, platform, name, shopSlug]);
 
   const copy = async () => {

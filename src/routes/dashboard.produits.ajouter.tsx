@@ -352,6 +352,9 @@ function AddProductPage() {
   const stepReadyRef = useRef(!editId);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiImgOpen, setAiImgOpen] = useState(false);
+  // génération d'images par IA : désactivée tant que l'admin ne l'a pas ouverte (aucune clé d'images branchée)
+  const [aiImgEnabled, setAiImgEnabled] = useState(false);
+  useEffect(() => { void supabase.rpc("ai_features" as never).then(({ data }) => setAiImgEnabled(!!(data as { image_generation?: boolean } | null)?.image_generation)); }, []);
 
   const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -988,10 +991,10 @@ function AddProductPage() {
                     <p className="font-semibold">Cliquez pour ajouter des images</p>
                     <p className="text-xs text-muted-foreground mt-1">PNG, JPG • 1000×1000 px recommandé (max 8)</p>
                   </button>
-                  <button type="button" onClick={() => setAiImgOpen(true)} className="sm:w-52 rounded-2xl bg-gradient-primary text-black p-6 text-center font-semibold text-sm flex flex-col items-center justify-center gap-2 hover:opacity-90">
+                  <button type="button" disabled={!aiImgEnabled} onClick={() => aiImgEnabled && setAiImgOpen(true)} className="sm:w-52 rounded-2xl bg-gradient-primary text-black p-6 text-center font-semibold text-sm flex flex-col items-center justify-center gap-2 hover:opacity-90 disabled:cursor-not-allowed disabled:bg-none disabled:bg-muted disabled:text-muted-foreground disabled:hover:opacity-100">
                     <Sparkles size={22} />
                     Générer avec l'IA
-                    <span className="text-[11px] font-normal opacity-90">Vos photos sous les meilleurs angles</span>
+                    <span className="text-[11px] font-normal opacity-90">{aiImgEnabled ? "Vos photos sous les meilleurs angles" : "Bientôt disponible"}</span>
                   </button>
                 </div>
                 <input ref={fileRef} type="file" multiple accept="image/*" hidden onChange={(e) => addImages(e.target.files)} />
@@ -1443,7 +1446,7 @@ function AddProductPage() {
           onApply={({ name, description, category }) => setForm((f) => ({ ...f, name, description, category: category || f.category }))}
         />
       )}
-      {aiImgOpen && (
+      {aiImgOpen && aiImgEnabled && (
         <AiImageModal
           productName={form.name}
           category={form.category}

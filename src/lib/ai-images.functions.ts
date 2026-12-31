@@ -28,10 +28,18 @@ function checkRefs(urls: string[], userId: string, isOwnImage: (u: string, id: s
 }
 
 /** Claude choisit les prises de vue à partir des vraies photos, du titre et de la description. */
+/** Génération d'images par IA : refusée côté serveur tant que l'admin ne l'a pas ouverte. */
+async function assertImagesEnabled() {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data } = await (supabaseAdmin as unknown as { rpc: (f: string) => Promise<{ data: unknown }> }).rpc("ai_features");
+  if (!(data as { image_generation?: boolean } | null)?.image_generation) throw new Error("La génération d'images par IA n'est pas encore disponible.");
+}
+
 export const planProductShots = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => input as Record<string, unknown>)
   .handler(async ({ data, context }) => {
+    await assertImagesEnabled();
     const m = await import("@/lib/ai-images.server");
     const input = m.PlanInput.parse(data);
     checkRefs(input.referenceUrls, context.userId, m.isOwnImage);
@@ -43,6 +51,7 @@ export const startProductShots = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => input as Record<string, unknown>)
   .handler(async ({ data, context }) => {
+    await assertImagesEnabled();
     const m = await import("@/lib/ai-images.server");
     const input = m.StartInput.parse(data);
     checkRefs(input.referenceUrls, context.userId, m.isOwnImage);

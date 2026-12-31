@@ -14,7 +14,26 @@ import { z } from "zod";
  *     validé par schéma (aucune donnée inventée : ce qui manque est signalé au vendeur).
  */
 
-const MODEL = "claude-opus-5-5";
+// modèle rapide et économique pour les fiches produits (environ 40 fois moins cher qu'Opus) : service destiné à être vendu aux vendeurs
+const MODEL = "claude-haiku-5-5";
+// tarifs Claude Haiku 5.5 (dollars par million de jetons, requêtes de moins de 100 000 jetons) et recherche web (10 $ les 1 000)
+const PRICE = { input: 0.10, output: 0.50, cacheRead: 0.01, search: 0.01 };
+type Usage = { input_tokens?: number | null; output_tokens?: number | null; cache_read_input_tokens?: number | null; server_tool_use?: { web_search_requests?: number | null } | null };
+/** Consommation d'une génération : additionnée sur chaque appel, enregistrée pour l'admin (aucun contenu, seulement des compteurs). */
+class Meter {
+  input = 0; output = 0; cache = 0; searches = 0;
+  add(u?: Usage | null) { if (!u) return; this.input += u.input_tokens ?? 0; this.output += u.output_tokens ?? 0; this.cache += u.cache_read_input_tokens ?? 0; this.searches += u.server_tool_use?.web_search_requests ?? 0; }
+  get cost() { return (this.input * PRICE.input + this.output * PRICE.output + this.cache * PRICE.cacheRead) / 1_000_000 + this.searches * PRICE.search; }
+  async save(userId: string | undefined, ok: boolean, error?: string) {
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      await (supabaseAdmin as unknown as { from: (t: string) => { insert: (v: unknown) => Promise<unknown> } }).from("ai_generations").insert({
+        user_id: userId ?? null, feature: "fiche", model: MODEL, input_tokens: this.input, output_tokens: this.output, cache_read_tokens: this.cache,
+        web_searches: this.searches, cost_usd: Number(this.cost.toFixed(6)), ok, error: error ? error.slice(0, 200) : null,
+      });
+    } catch (e) { console.error("Journal IA indisponible :", e instanceof Error ? e.message : e); }
+  }
+}
 
 export const InputSchema = z.object({
   productName: z.string().trim().min(1).max(300),
@@ -155,7 +174,8 @@ AUTRES CHAMPS
 - researchNotes : 2 ou 3 phrases sur l'origine des mots-clés (Google Cameroun, Jumia CI / SN) et ce qui n'a pas pu être vérifié.`;
 
 /** Génère la fiche (appelée uniquement côté serveur). */
-export async function writeProductSheet(data: SeoInput) {
+export async function writeProductSheet(data: SeoInput, userId?: string) {
+    const meter = new Meter();
     if (!process.env.ANTHROPIC_API_KEY) {
       throw new Error("Agent IA non configuré : la clé ANTHROPIC_API_KEY doit être ajoutée au site vendeur.");
     }
@@ -184,17 +204,16 @@ Analyse ces recherches, puis cherche sur Jumia Côte d'Ivoire et Jumia Sénégal
           const res = await client.beta.messages.create({
             model: MODEL,
             max_tokens: 4000,
-            betas: ["server-side-fallback-2026-07-01"],
-            fallbacks: "default",
             output_config: { effort: "low" },
             system: RESEARCH_SYSTEM,
             tools: [{
-              type: "web_search_20260209", name: "web_search", max_uses: 4,
+              type: "web_search_20260209", name: "web_search", max_uses: 2,
               // recherche limitée aux deux sources demandées : Jumia Côte d'Ivoire et Jumia Sénégal
               allowed_domains: ["jumia.ci", "jumia.sn"],
             }],
             messages,
           });
+          meter.add(res.usage as Usage);
           for (const block of res.content) {
             if (block.type === "text") research += block.text;
             if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {
@@ -215,10 +234,8 @@ Analyse ces recherches, puis cherche sur Jumia Côte d'Ivoire et Jumia Sénégal
       // ---- Étape 2 : rédaction de la fiche (JSON validé par schéma) ----
       const res = await client.beta.messages.parse({
         model: MODEL,
-        max_tokens: 12000,
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
-        output_config: { effort: "medium", format: zodOutputFormat(SheetSchema) },
+        max_tokens: 8000,
+        output_config: { effort: "low", format: zodOutputFormat(SheetSchema) },
         system: WRITING_SYSTEM,
         messages: [{
           role: "user",
@@ -235,11 +252,13 @@ Marché : Cameroun et Afrique francophone. Rédige la fiche produit complète.`,
         }],
       });
 
+      meter.add(res.usage as Usage);
       if (res.stop_reason === "refusal") throw new Error("L'agent n'a pas pu rédiger cette fiche. Vérifiez les informations du produit.");
       if (res.stop_reason === "max_tokens") throw new Error("Fiche trop longue : réessayez avec des informations plus concises.");
       const sheet = res.parsed_output;
       if (!sheet) throw new Error("Réponse de l'agent illisible. Réessayez.");
 
+      void meter.save(userId, true);
       const titles = sheet.titles.filter((t) => t.text.trim()).slice(0, 5).map((t) => ({ text: t.text.trim(), score: clamp(t.score) }));
       return {
         ...sheet,
@@ -256,6 +275,7 @@ Marché : Cameroun et Afrique francophone. Rédige la fiche produit complète.`,
         sources: sources.slice(0, 8),
       };
     } catch (err) {
+      void meter.save(userId, false, err instanceof Error ? err.message : String(err));
       if (err instanceof Anthropic.AuthenticationError) throw new Error("Clé API Claude invalide : vérifiez ANTHROPIC_API_KEY.");
       if (err instanceof Anthropic.PermissionDeniedError) throw new Error("La clé API Claude n'a pas accès à ce service.");
       if (err instanceof Anthropic.RateLimitError) throw new Error("Trop de demandes en même temps. Réessayez dans une minute.");

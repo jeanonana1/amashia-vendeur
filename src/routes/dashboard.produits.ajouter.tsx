@@ -352,6 +352,19 @@ function AddProductPage() {
   const stepReadyRef = useRef(!editId);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiImgOpen, setAiImgOpen] = useState(false);
+  // position du produit : facultative ; désactivée, le retrait se fait à l'adresse par défaut de la boutique
+  const [loc, setLoc] = useState<{ on: boolean; lat: number | null; lng: number | null; acc: number | null; label: string; address: string; busy: boolean; err: string }>({ on: false, lat: null, lng: null, acc: null, label: "", address: "", busy: false, err: "" });
+  const locate = () => {
+    if (!("geolocation" in navigator)) { setLoc((l) => ({ ...l, err: "La localisation n'est pas disponible sur cet appareil." })); return; }
+    setLoc((l) => ({ ...l, busy: true, err: "" }));
+    let best: GeolocationPosition | null = null;
+    const finish = () => { navigator.geolocation.clearWatch(id); window.clearTimeout(t); setLoc((l) => best ? { ...l, busy: false, lat: best.coords.latitude, lng: best.coords.longitude, acc: Math.round(best.coords.accuracy) } : { ...l, busy: false, err: "Position introuvable. Activez la localisation et réessayez." }); };
+    // on garde la mesure la plus précise pendant quelques secondes (arrêt dès 30 m de précision)
+    const id = navigator.geolocation.watchPosition((pos) => { if (!best || pos.coords.accuracy < best.coords.accuracy) best = pos; if (pos.coords.accuracy <= 30) finish(); },
+      (e) => { navigator.geolocation.clearWatch(id); window.clearTimeout(t); setLoc((l) => ({ ...l, busy: false, err: e.code === 1 ? "Autorisez l'accès à votre position dans le navigateur." : "Position introuvable. Réessayez." })); },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+    const t = window.setTimeout(finish, 12000);
+  };
   // génération d'images par IA : désactivée tant que l'admin ne l'a pas ouverte (aucune clé d'images branchée)
   const [aiImgEnabled, setAiImgEnabled] = useState(false);
   useEffect(() => { void supabase.rpc("ai_features" as never).then(({ data }) => setAiImgEnabled(!!(data as { image_generation?: boolean } | null)?.image_generation)); }, []);
@@ -377,6 +390,7 @@ function AddProductPage() {
           });
           setImages(((p.images as string[]) || []).map((u: string) => ({ preview: u, existing: true })));
           setAttrs(((p as any).attributes as Attr[]) || []);
+          if ((p as any).pickup_custom && (p as any).pickup_lat != null) setLoc((l) => ({ ...l, on: true, lat: (p as any).pickup_lat, lng: (p as any).pickup_lng, acc: (p as any).pickup_accuracy ?? null, label: (p as any).pickup_label || "", address: (p as any).pickup_address || "" }));
           setRefId((p as any).ref_id ?? null); setCondition((p as any).condition || "neuf"); setWarranty(String((p as any).warranty_months ?? 0));
           setSpecs(((p as any).specifications as Spec[]) || []);
           setBundleItems(((p as any).bundle_items as BundleItem[]) || []);
@@ -766,6 +780,10 @@ function AddProductPage() {
         product_type: type, attributes: attrs, specifications: specs.filter((s) => s.name && s.value),
         bundle_items: bundleItems, virtual_files: virtualFiles, variant_images: variantImages,
         ref_id: refId, condition, warranty_months: Math.max(0, parseInt(warranty || "0", 10) || 0),
+        pickup_custom: loc.on && loc.lat != null && loc.lng != null,
+        pickup_lat: loc.on ? loc.lat : null, pickup_lng: loc.on ? loc.lng : null, pickup_accuracy: loc.on ? loc.acc : null,
+        pickup_label: loc.on ? loc.label.trim().slice(0, 80) || null : null, pickup_address: loc.on ? loc.address.trim().slice(0, 200) || null : null,
+        pickup_updated_at: loc.on ? new Date().toISOString() : null,
       };
 
       // Le brouillon enregistré automatiquement pendant la saisie devient le
@@ -1356,8 +1374,27 @@ function AddProductPage() {
                 <div className="bg-secondary rounded-xl p-3"><p className="text-xs text-muted-foreground">Prix d'achat</p><p className="font-bold">{fmtFCFA(costNum)} FCFA</p></div>
                 <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3"><p className="text-xs text-muted-foreground">Bénéfice ({margin}%)</p><p className="font-bold text-emerald-400">{fmtFCFA(profit)} FCFA</p></div>
               </div>
+              <div className="rounded-2xl border border-border p-4">
+                <button type="button" onClick={() => setLoc((l) => ({ ...l, on: !l.on, err: "" }))} className="flex w-full items-center justify-between gap-3 text-left">
+                  <span><span className="block font-semibold text-sm">Géolocaliser ce produit</span>
+                    <span className="block text-xs text-muted-foreground">Le produit se trouve ailleurs que dans votre boutique ? Le livreur viendra le récupérer à cette position. Désactivé : adresse par défaut de votre boutique.</span></span>
+                  <span className={`relative h-6 w-11 shrink-0 rounded-full transition ${loc.on ? "bg-primary" : "bg-muted-foreground/30"}`}><span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-all ${loc.on ? "left-[22px]" : "left-0.5"}`} /></span>
+                </button>
+                {loc.on && (
+                  <div className="mt-3 space-y-2">
+                    <button type="button" onClick={locate} disabled={loc.busy} className="w-full rounded-xl bg-secondary py-2.5 text-sm font-semibold disabled:opacity-60">
+                      {loc.busy ? "Recherche de la position…" : loc.lat != null ? "Mettre à jour avec ma position actuelle" : "Partager ma position actuelle"}
+                    </button>
+                    {loc.lat != null && <p className="text-xs text-emerald-600">Position enregistrée ({loc.lat.toFixed(5)}, {loc.lng!.toFixed(5)}){loc.acc != null ? ` · précision ${loc.acc} m` : ""}. <a className="underline" href={`https://www.google.com/maps?q=${loc.lat},${loc.lng}`} target="_blank" rel="noreferrer">Voir sur la carte</a></p>}
+                    {loc.err && <p className="text-xs text-destructive">{loc.err}</p>}
+                    <input value={loc.label} onChange={(e) => setLoc((l) => ({ ...l, label: e.target.value }))} maxLength={80} placeholder="Nom du lieu (ex. Entrepôt Mvog-Ada)" className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm" />
+                    <input value={loc.address} onChange={(e) => setLoc((l) => ({ ...l, address: e.target.value }))} maxLength={200} placeholder="Repère pour le livreur (facultatif)" className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm" />
+                    <p className="text-[11px] text-muted-foreground">Placez-vous à l'endroit où se trouve le produit avant de partager la position.</p>
+                  </div>
+                )}
+              </div>
               <div className="flex flex-col sm:flex-row gap-3">
-                <button onClick={() => submit(false)} disabled={saving || !!compareError} className="cta-sweep flex-1 py-3.5 rounded-full bg-gradient-primary text-black font-semibold shadow-elegant disabled:opacity-50">
+                <button onClick={() => submit(false)} disabled={saving || !!compareError || (loc.on && loc.lat == null)} className="cta-sweep flex-1 py-3.5 rounded-full bg-gradient-primary text-black font-semibold shadow-elegant disabled:opacity-50">
                   {saving ? "Publication…" : "Publier sur Amachia"}
                 </button>
                 <button onClick={() => submit(true)} disabled={saving} className="flex-1 py-3.5 rounded-full bg-secondary font-semibold disabled:opacity-50">Enregistrer en brouillon</button>

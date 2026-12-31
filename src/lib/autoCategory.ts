@@ -158,3 +158,48 @@ export function detectSubcategory(title: string, allowed: string[]): CategoryGue
   }
   return best;
 }
+
+/**
+ * Indices propres à la description (souvent plus parlante que le titre) : ils confirment ou corrigent la
+ * catégorie trouvée avec le titre. Exemple : « Itel 2163 double SIM » + description « clavier, radio FM, torche »
+ * → Téléphones basiques (et non Smartphones).
+ */
+const DESC_SIGNALS: { sub: string; keys: string[] }[] = [
+  { sub: "Téléphones basiques", keys: ["telephone basique", "feature phone", "clavier physique", "touches physiques", "grosses touches", "a touches", "clavier", "radio fm", "lampe torche", "torche", "sans internet", "pas d internet", "pas android", "telephone simple", "telephone a clapet", "clapet", "personnes agees", "batterie longue duree", "autonomie de plusieurs jours", "ecran 1 8", "ecran 2 4", "jeux classiques", "snake"] },
+  { sub: "Smartphones", keys: ["android", "ios", "ecran tactile", "tactile", "4g", "5g", "lte", "go de ram", "gb de ram", "go ram", "gb ram", "ram", "stockage interne", "appareil photo", "camera arriere", "megapixels", "mp", "whatsapp", "play store", "empreinte digitale", "reconnaissance faciale", "processeur", "octa core", "amoled"] },
+];
+const PHONE_SUBS = new Set(["Téléphones basiques", "Smartphones"]);
+
+function signal(text: string, keys: string[]): number {
+  let n = 0;
+  for (const k of keys) { const key = norm(k); if (text.includes(` ${key} `)) n += key.includes(" ") ? 2 : 1; }
+  return n;
+}
+
+/**
+ * Catégorie à partir du titre ET de la description : le titre reste prioritaire, la description confirme,
+ * départage ou trouve la catégorie quand le titre seul ne suffit pas.
+ */
+export function detectSubcategoryFull(title: string, description: string, allowed: string[]): CategoryGuess | null {
+  const fromTitle = detectSubcategory(title, allowed);
+  const desc = ` ${norm(description || "").slice(0, 3000)} `;
+  if (desc.trim().length < 12) return fromTitle;
+  const fromDesc = detectSubcategory(desc, allowed);
+  let best: CategoryGuess | null = fromTitle;
+  if (!best && fromDesc) best = { sub: fromDesc.sub, score: Math.round(fromDesc.score * 0.6) };
+  else if (best && fromDesc && fromDesc.sub !== best.sub && fromDesc.score >= best.score + 6) {
+    // description beaucoup plus précise que le titre (titre vague : « Article neuf », « Promo »…)
+    best = { sub: fromDesc.sub, score: Math.round(fromDesc.score * 0.6) };
+  }
+  // téléphones : basique ou smartphone selon ce que dit la description
+  const both = [...PHONE_SUBS].every((s) => allowed.includes(s));
+  if (both && (!best || PHONE_SUBS.has(best.sub))) {
+    const t = ` ${norm(title)} `;
+    const basic = signal(desc, DESC_SIGNALS[0].keys) + signal(t, DESC_SIGNALS[0].keys) * 2;
+    const smart = signal(desc, DESC_SIGNALS[1].keys) + signal(t, DESC_SIGNALS[1].keys) * 2;
+    const phoneWords = / telephone | portable | phone | mobile | nokia | itel | tecno | samsung | alcatel | infinix | gsm | double sim | dual sim /.test(` ${t} ${desc} `);
+    if ((best || phoneWords) && basic >= 2 && basic > smart) best = { sub: "Téléphones basiques", score: Math.max(best?.score ?? 0, 10) + basic };
+    else if (best?.sub === "Téléphones basiques" && smart >= 3 && smart > basic * 2) best = { sub: "Smartphones", score: best.score + smart };
+  }
+  return best;
+}

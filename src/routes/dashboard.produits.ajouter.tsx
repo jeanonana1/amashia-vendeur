@@ -16,7 +16,7 @@ import { AiImageModal } from "@/components/seller/dashboard/AiImageModal";
 import { PriceTipModal, charmPrice } from "@/components/seller/dashboard/PriceTipModal";
 import { SpecTable } from "@/components/seller/ui/SpecTable";
 import { Barcode } from "@/components/seller/Barcode";
-import { detectSubcategory } from "@/lib/autoCategory";
+import { detectSubcategoryFull } from "@/lib/autoCategory";
 import { useTaxonomy } from "@/lib/categories";
 import { Select } from "@/components/ui/app-select";
 
@@ -267,6 +267,12 @@ const fmtFCFA = (n: number | string) => {
 const capFirst = (v: string) => v.replace(/^(\s*)(\p{Ll})/u, (_m, sp: string, c: string) => sp + c.toLocaleUpperCase("fr-FR"));
 const DESC_MIN = 150;
 /** texte réel de la description (sans balises ni espaces en trop) */
+/** Description prise en compte une fois la frappe terminée (pas de recalcul à chaque lettre). */
+function useDeferredDesc(text: string) {
+  const [v, setV] = useState(text);
+  useEffect(() => { const t = window.setTimeout(() => setV(text), 600); return () => window.clearTimeout(t); }, [text]);
+  return v;
+}
 const descText = (html: string) => (html || "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 const DRAFT_KEY = (id?: string) => `amashia-product-draft-${id || "new"}`;
 /** étape du formulaire mémorisée par brouillon (reprise au même endroit après rechargement) */
@@ -533,14 +539,27 @@ function AddProductPage() {
   const [catNoMatch, setCatNoMatch] = useState(false);
   const catKey = SITE_CATEGORIES.join("|");
   const detectTitle = form.name.trim() || (fromInsights ? (prefillName ?? "").trim() : "");
+  // la description compte aussi (ex. téléphones basiques : « clavier », « radio FM »… rarement dans le titre)
+  const detectDesc = useDeferredDesc(descText(form.description));
   const expected = useMemo(() => {
     const title = detectTitle;
     if (title.length < 3 || !SITE_CATEGORIES.length) return null;
-    const g = detectSubcategory(title, SITE_CATEGORIES);
+    const g = detectSubcategoryFull(title, detectDesc, SITE_CATEGORIES);
     const grp = g ? SITE_CATEGORY_GROUPS.find((x) => x.categories.includes(g.sub)) : undefined;
     return g && grp ? { group: grp.group, sub: g.sub } : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detectTitle, catKey]);
+  }, [detectTitle, detectDesc, catKey]);
+  // description modifiée : la catégorie suit tant que le vendeur ne l'a pas choisie lui-même
+  const lastDesc = useRef(detectDesc);
+  useEffect(() => {
+    if (lastDesc.current === detectDesc) return;
+    lastDesc.current = detectDesc;
+    if (!expected || catManual.current || parentManual.current || expected.sub === form.category) return;
+    if (lastTitle.current === null && form.category) return; // produit existant pas encore modifié
+    if (expected.group !== parentCat) setParentCat(expected.group);
+    setForm((f) => ({ ...f, category: expected.sub })); setParentAuto(true); setCatAuto(true); setCatNoMatch(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detectDesc, expected?.sub]);
   const lastTitle = useRef<string | null>(null);
   useEffect(() => {
     const title = detectTitle;
@@ -566,7 +585,7 @@ function AddProductPage() {
   // Choix du vendeur incompatible avec le titre : bloqué, avec la bonne catégorie / sous-catégorie à utiliser
   const catMismatch = (() => {
     if (!expected) return false;
-    if (form.category) return form.category !== expected.sub && !detectSubcategory(form.name, [form.category]);
+    if (form.category) return form.category !== expected.sub && !detectSubcategoryFull(form.name, detectDesc, [form.category]);
     return !!parentCat && parentCat !== expected.group;
   })();
   const applyExpected = () => {

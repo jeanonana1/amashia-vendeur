@@ -266,6 +266,8 @@ const fmtFCFA = (n: number | string) => {
 /** Première lettre en majuscule (uniquement si c'est une lettre : « 8 Go » reste « 8 Go »). */
 const capFirst = (v: string) => v.replace(/^(\s*)(\p{Ll})/u, (_m, sp: string, c: string) => sp + c.toLocaleUpperCase("fr-FR"));
 const DESC_MIN = 150;
+// description : jusqu'à 1 500 caractères pour tout dire du produit
+const DESC_MAX = 1500;
 /** texte réel de la description (sans balises ni espaces en trop) */
 /** Description prise en compte une fois la frappe terminée (pas de recalcul à chaque lettre). */
 function useDeferredDesc(text: string) {
@@ -299,6 +301,8 @@ function AddProductPage() {
   const [images, setImages] = useState<{ file?: File; preview: string; existing?: boolean }[]>([]);
   // produit de référence (même produit vendu par d'autres vendeurs), état et garantie
   const [refId, setRefId] = useState<string | null>(null);
+  // « Non, c'est un autre produit » : seul ce refus explicite empêche le rattachement automatique
+  const [refDeclined, setRefDeclined] = useState(false);
   const [condition, setCondition] = useState("neuf");
   const [warranty, setWarranty] = useState("0");
   // ajout depuis Insights : le titre de l'autre vendeur n'est PAS repris tel quel (titres personnalisés proposés)
@@ -308,7 +312,7 @@ function AddProductPage() {
     if (prefillRef) setRefId(prefillRef);
   }, [editId, prefillRef]);
   // originalité : titre / description trop proches de la fiche d'un autre vendeur
-  const [orig, setOrig] = useState<{ title_dup: { title: string } | null; desc_dup: { title: string } | null }>({ title_dup: null, desc_dup: null });
+  const [orig, setOrig] = useState<{ title_dup: { title: string } | null; desc_dup: { title: string } | null; desc_similarity?: number }>({ title_dup: null, desc_dup: null, desc_similarity: 0 });
   // couleurs : photos par couleur, ou seulement des pastilles de couleur
   const [colorMode, setColorMode] = useState<"photos" | "colors" | null>(null);
   const [colorAsk, setColorAsk] = useState(false);
@@ -633,7 +637,7 @@ function AddProductPage() {
   // Originalité (titre / description) vérifiée en direct contre les fiches des autres vendeurs
   useEffect(() => {
     const t = window.setTimeout(async () => {
-      if (form.name.trim().length < 8 && descText(form.description).length < 120) { setOrig({ title_dup: null, desc_dup: null }); return; }
+      if (form.name.trim().length < 8 && descText(form.description).length < 60) { setOrig({ title_dup: null, desc_dup: null, desc_similarity: 0 }); return; }
       const { data } = await (supabase as any).rpc("seller_check_originality", { _title: form.name, _description: form.description || null, _product: null });
       if (data) setOrig(data);
     }, 600);
@@ -663,7 +667,9 @@ function AddProductPage() {
       setVirtualFiles([...virtualFiles, { name: f.name, url: pub.publicUrl }]);
       toast.success("Fichier ajouté");
     } catch (e: any) {
-      toast.error(e.message);
+      const m = String(e?.message ?? "");
+      if (/PLAGIAT/.test(m)) { setStep(1); toast.error(m.replace(/^.*?PLAGIAT:\s*/, "")); return; }
+      toast.error(m);
     } finally {
       setUploadingVF(false);
     }
@@ -767,6 +773,7 @@ function AddProductPage() {
     if (!asDraft && descText(form.description).length < DESC_MIN) { setStep(1); return toast.error(`La description doit contenir au moins ${DESC_MIN} caractères (${descText(form.description).length} pour l'instant).`); }
     if (!asDraft && !images.length) { setStep(2); return toast.error("Ajoutez au moins une photo du produit."); }
     if (!asDraft && orig.title_dup) { setStep(1); return toast.error("Ce titre est presque identique à celui d'un autre vendeur : personnalisez-le."); }
+    if (!asDraft && descText(form.description).length > DESC_MAX) { setStep(1); return toast.error(`La description ne peut pas dépasser ${DESC_MAX} caractères (${descText(form.description).length} pour l'instant).`); }
     if (!asDraft && orig.desc_dup) { setStep(1); return toast.error("Cette description est presque identique à celle d'un autre vendeur : rédigez la vôtre."); }
     if (finalSavingRef.current) return; // double-clic sur « Publier »
     finalSavingRef.current = true;
@@ -798,7 +805,7 @@ function AddProductPage() {
         status: asDraft ? "draft" : "active", images: urls,
         product_type: type, attributes: attrs, specifications: specs.filter((s) => s.name && s.value),
         bundle_items: bundleItems, virtual_files: virtualFiles, variant_images: variantImages,
-        ref_id: refId, condition, warranty_months: Math.max(0, parseInt(warranty || "0", 10) || 0),
+        ref_id: refId, ref_declined: refDeclined, condition, warranty_months: Math.max(0, parseInt(warranty || "0", 10) || 0),
         pickup_custom: loc.on && loc.lat != null && loc.lng != null,
         pickup_lat: loc.on ? loc.lat : null, pickup_lng: loc.on ? loc.lng : null, pickup_accuracy: loc.on ? loc.acc : null,
         pickup_label: loc.on ? loc.label.trim().slice(0, 80) || null : null, pickup_address: loc.on ? loc.address.trim().slice(0, 200) || null : null,
@@ -834,7 +841,7 @@ function AddProductPage() {
   }
 
   const canNext = () => {
-    if (step === 1) return !!form.name && !!form.category && !catMismatch && descText(form.description).length >= DESC_MIN && !orig.title_dup && !orig.desc_dup;
+    if (step === 1) return !!form.name && !!form.category && !catMismatch && descText(form.description).length >= DESC_MIN && descText(form.description).length <= DESC_MAX && !orig.title_dup && !orig.desc_dup;
     if (step === 2) return images.length > 0;
     if (step === 4) return !!form.price && !compareError;
     return true;
@@ -928,7 +935,7 @@ function AddProductPage() {
               <div><label className="block text-sm mb-2">Nom du produit *</label><input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder={fromInsights ? "Choisissez un titre ci-dessus ou écrivez le vôtre" : undefined} className={`${inp} ${orig.title_dup ? "border-destructive" : ""}`} />
                 {orig.title_dup && <p className="mt-1.5 text-xs font-semibold text-destructive">Titre presque identique à celui d'un autre vendeur (« {orig.title_dup.title.slice(0, 70)} »). Personnalisez-le : ordre des mots, caractéristiques, couleur, état…</p>}
               </div>
-              <RefMatch title={form.name} imageUrl={images.find((i) => i.existing && /^https:\/\//.test(i.preview))?.preview} value={refId} onChange={setRefId} />
+              <RefMatch title={form.name} imageUrl={images.find((i) => i.existing && /^https:\/\//.test(i.preview))?.preview} value={refId} onChange={(v) => { setRefId(v); if (v) setRefDeclined(false); }} declined={refDeclined} onDecline={() => { setRefId(null); setRefDeclined(true); }} />
               <div className="grid grid-cols-2 gap-3">
                 <div><label className="block text-sm mb-2">État</label>
                   <select value={condition} onChange={(e) => setCondition(e.target.value)} className={inp}>
@@ -937,10 +944,23 @@ function AddProductPage() {
                 <div><label className="block text-sm mb-2">Garantie (mois)</label><input inputMode="numeric" value={warranty} onChange={(e) => setWarranty(e.target.value.replace(/\D/g, "").slice(0, 3))} className={inp} /></div>
               </div>
               <div>
-                <label className="block text-sm mb-2">Description * <span className="text-xs font-normal text-muted-foreground">(au moins {DESC_MIN} caractères)</span></label>
+                <label className="block text-sm mb-2">Description * <span className="text-xs font-normal text-muted-foreground">(de {DESC_MIN} à {DESC_MAX} caractères)</span></label>
                 <RichTextEditor value={form.description} onChange={(v) => set("description", v)} placeholder="Décrivez votre produit... utilisez la barre pour formater, ajouter des listes, titres, etc." />
-                <p className={`mt-1.5 text-xs font-semibold ${descText(form.description).length >= DESC_MIN ? "text-emerald-500" : "text-muted-foreground"}`}>{descText(form.description).length} / {DESC_MIN} caractères minimum{descText(form.description).length >= DESC_MIN ? " ✓" : ""}</p>
-                {orig.desc_dup && <p className="mt-1 text-xs font-semibold text-destructive">Description presque identique à celle d'un autre vendeur (« {orig.desc_dup.title.slice(0, 60)} »). Rédigez la vôtre avec vos mots.</p>}
+                {(() => {
+                  const n = descText(form.description).length; const sim = orig.desc_similarity ?? 0;
+                  return (
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+                      <span className={n > DESC_MAX ? "text-destructive" : n >= DESC_MIN ? "text-emerald-500" : "text-muted-foreground"}>{n} / {DESC_MAX} caractères{n < DESC_MIN ? ` · minimum ${DESC_MIN}` : n > DESC_MAX ? " · trop long" : " ✓"}</span>
+                      {n >= 60 && (
+                        // taux de ressemblance avec les descriptions des autres vendeurs (refus au-delà de 75 %)
+                        <span className={`rounded-full px-2 py-0.5 ${sim > 75 ? "bg-destructive/15 text-destructive" : sim >= 50 ? "bg-amber-500/15 text-amber-600" : "bg-emerald-500/15 text-emerald-600"}`}>
+                          Ressemblance avec un autre vendeur : {sim} %{sim > 75 ? " · refusée" : sim >= 50 ? " · personnalisez-la" : " · originale"}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
+                {orig.desc_dup && <p className="mt-1 rounded-lg bg-destructive/10 p-2 text-xs font-semibold text-destructive">⚠️ Description refusée : elle ressemble à {orig.desc_similarity ?? 76} % à celle d'un autre vendeur (« {orig.desc_dup.title.slice(0, 60)} »). Chaque vendeur doit avoir sa propre description : rédigez la vôtre avec vos mots (75 % maximum).</p>}
               </div>
               <div className="grid md:grid-cols-2 gap-4">
                 <div><label className="block text-sm mb-2">Catégorie *</label>
@@ -1393,6 +1413,13 @@ function AddProductPage() {
                 <div className="bg-secondary rounded-xl p-3"><p className="text-xs text-muted-foreground">Prix d'achat</p><p className="font-bold">{fmtFCFA(costNum)} FCFA</p></div>
                 <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3"><p className="text-xs text-muted-foreground">Bénéfice ({margin}%)</p><p className="font-bold text-emerald-400">{fmtFCFA(profit)} FCFA</p></div>
               </div>
+              <div className="rounded-2xl border border-amber-400/50 bg-amber-500/10 p-4 text-sm">
+                <p className="font-bold">Avant de publier : comment votre produit reste visible</p>
+                <ul className="mt-1.5 list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+                  <li><b className="text-foreground">Rupture de stock</b> : le produit est retiré automatiquement de la marketplace. Remettez-le en stock en un clic depuis « Mes produits ».</li>
+                  <li><b className="text-foreground">45 jours sans aucune vente</b> : le produit est retiré automatiquement. Vous êtes prévenu 10 jours avant, et un bouton « Republier » le remet en ligne pour 45 jours.</li>
+                </ul>
+              </div>
               <div className="rounded-2xl border border-border p-4">
                 <button type="button" onClick={() => setLoc((l) => ({ ...l, on: !l.on, err: "" }))} className="flex w-full items-center justify-between gap-3 text-left">
                   <span><span className="block font-semibold text-sm">Géolocaliser ce produit</span>
@@ -1525,12 +1552,18 @@ function BottomBar({ children }: { children: React.ReactNode }) {
   return el ? createPortal(children, el) : null;
 }
 
-/** « Ce produit ressemble à X. Est-ce le même ? » : rattache la fiche au même produit de référence que d'autres vendeurs. */
-function RefMatch({ title, imageUrl, value, onChange }: { title: string; imageUrl?: string; value: string | null; onChange: (v: string | null) => void }) {
+/**
+ * Rattachement au produit de référence (même produit vendu par d'autres vendeurs). Autonome : un produit très proche
+ * (titre ≥ 60 % ou même photo) est rattaché automatiquement, même sans confirmation. Le vendeur peut confirmer
+ * (« Oui, c'est le même ») ou corriger (« Non, c'est un autre produit ») : seul ce refus empêche le rattachement.
+ */
+function RefMatch({ title, imageUrl, value, onChange, declined, onDecline }: { title: string; imageUrl?: string; value: string | null; onChange: (v: string | null) => void; declined: boolean; onDecline: () => void }) {
   type Sug = { ref_id: string; title: string; brand: string | null; score: number; image: string | null; variants: string[]; byImage?: boolean };
   const [sugs, setSugs] = useState<Sug[]>([]);
   const [imgSugs, setImgSugs] = useState<Sug[]>([]);
-  // photo proche (reconnaissance d'image côté serveur) : sert seulement à proposer, le vendeur confirme
+  const [confirmed, setConfirmed] = useState(false);
+  const autoRef = useRef<string | null>(null);
+  // photo proche (reconnaissance d'image côté serveur)
   useEffect(() => {
     if (!imageUrl) { setImgSugs([]); return; }
     let alive = true;
@@ -1539,7 +1572,6 @@ function RefMatch({ title, imageUrl, value, onChange }: { title: string; imageUr
       .catch(() => {});
     return () => { alive = false; };
   }, [imageUrl]);
-  const [dismissed, setDismissed] = useState(false);
   useEffect(() => {
     const t = title.trim();
     if (t.length < 6) { setSugs([]); return; }
@@ -1550,31 +1582,48 @@ function RefMatch({ title, imageUrl, value, onChange }: { title: string; imageUr
     return () => clearTimeout(h);
   }, [title]);
   const all = [...imgSugs, ...sugs.filter((x) => !imgSugs.some((y) => y.ref_id === x.ref_id))];
-  const chosen = all.find((s) => s.ref_id === value);
+  const best = all[0];
+  const strong = !!best && (best.byImage || best.score >= 0.6);
+  // rattachement automatique dès qu'un produit très proche est détecté (sans attendre de confirmation)
+  useEffect(() => {
+    if (declined || !strong || !best) return;
+    if (!value || value === autoRef.current) { if (value !== best.ref_id) { autoRef.current = best.ref_id; onChange(best.ref_id); } }
+  }, [best?.ref_id, strong, declined]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chosen = all.find((x) => x.ref_id === value);
   if (value && chosen) return (
-    <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm">
-      <span>Rattaché au produit de référence : <b>{chosen.title}</b>. Choisissez bien votre variante (couleur, taille) dans les attributs.</span>
-      <button type="button" onClick={() => onChange(null)} className="shrink-0 text-xs font-semibold underline">Annuler</button>
+    <div className={`rounded-xl border p-3 text-sm ${confirmed ? "border-emerald-500/40 bg-emerald-500/10" : "border-primary/40 bg-primary/5"}`}>
+      <div className="flex gap-3">
+        {chosen.image && <img src={chosen.image} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />}
+        <div className="min-w-0">
+          <p>{confirmed ? "Rattaché (confirmé) au produit" : "Rattaché automatiquement au produit"} <b>{chosen.title}</b>{chosen.brand ? ` (${chosen.brand})` : ""}, déjà vendu sur Amachia.</p>
+          <p className="text-[11px] text-muted-foreground">Choisissez bien votre variante (couleur, taille) dans les attributs.{chosen.byImage ? " Détecté grâce à votre photo." : ""}</p>
+        </div>
+      </div>
+      {!confirmed && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" onClick={() => setConfirmed(true)} className="rounded-full bg-primary px-3 py-1.5 text-xs font-bold text-black">Oui, c'est le même produit</button>
+          <button type="button" onClick={onDecline} className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold">Non, c'est un autre produit</button>
+        </div>
+      )}
+      <p className="mt-2 text-[11px] text-muted-foreground">La confirmation est facultative : sans réponse, le rattachement est conservé. Si un autre vendeur n'a plus ce produit, Amachia pourra vous transférer ses commandes.</p>
     </div>
   );
   if (value) return <p className="text-xs text-emerald-600">Fiche rattachée à un produit de référence.</p>;
-  if (dismissed || !all.length) return null;
-  const s = all[0];
+  if (declined || !best) return null;
+  // ressemblance moyenne : proposition (le vendeur choisit)
   return (
     <div className="rounded-xl border border-primary/40 bg-primary/5 p-3 text-sm">
       <div className="flex gap-3">
-        {s.image && <img src={s.image} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />}
+        {best.image && <img src={best.image} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />}
         <div className="min-w-0">
-          <p>Ce produit ressemble à <b>{s.title}</b>{s.brand ? ` (${s.brand})` : ""}. Est-ce exactement le même ?</p>
-          {s.byImage && <p className="text-[11px] text-muted-foreground">Proposé grâce à votre photo.</p>}
-          {s.variants.length > 0 && <p className="mt-0.5 text-xs text-muted-foreground">Variantes existantes : {s.variants.slice(0, 6).join(", ")}</p>}
+          <p>Ce produit ressemble à <b>{best.title}</b>{best.brand ? ` (${best.brand})` : ""}. Est-ce exactement le même ?</p>
+          {best.variants.length > 0 && <p className="mt-0.5 text-xs text-muted-foreground">Variantes existantes : {best.variants.slice(0, 6).join(", ")}</p>}
         </div>
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" onClick={() => onChange(s.ref_id)} className="rounded-full bg-primary px-3 py-1.5 text-xs font-bold text-black">Oui, c'est le même produit</button>
-        <button type="button" onClick={() => setDismissed(true)} className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold">Non, c'est un autre produit</button>
+        <button type="button" onClick={() => { setConfirmed(true); onChange(best.ref_id); }} className="rounded-full bg-primary px-3 py-1.5 text-xs font-bold text-black">Oui, c'est le même produit</button>
+        <button type="button" onClick={onDecline} className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold">Non, c'est un autre produit</button>
       </div>
-      <p className="mt-2 text-[11px] text-muted-foreground">Si un autre vendeur n'a plus ce produit, Amachia pourra vous transférer ses commandes.</p>
     </div>
   );
 }

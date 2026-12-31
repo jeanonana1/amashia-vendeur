@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { askConfirm } from "@/lib/dialog";
 import { imgProps } from "@/lib/img";
 import { useEffect, useState } from "react";
+import { PausedProducts } from "@/components/seller/dashboard/PausedProducts";
 import { DashboardLayout } from "@/components/seller/dashboard/DashboardLayout";
 import { Check, Pause, Rocket } from "lucide-react";
 import { IconPlus as Plus, IconRecherche as Search, IconFiltres as Filter, IconModifier as Edit, IconSupprimer as Trash2, IconVoir as Eye, IconStock as Boxes, IconFermer as X } from "@/components/icons/AmachiaIcons";
@@ -152,6 +153,7 @@ function ProduitsPage() {
 
   return (
     <DashboardLayout title="Mes Produits" subtitle="Gérez votre catalogue en temps réel">
+      <PausedProducts />
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mb-6">
         {[
           { label: "Total", value: stats.total, k: "all" as const },

@@ -6,6 +6,7 @@ import { InstallAppCard } from "@/components/seller/dashboard/InstallAppCard";
 import { Users, TrendingUp, TrendingDown, ArrowUpRight, Radio, MousePointerClick, ExternalLink } from "lucide-react";
 import { IconPortefeuille as Wallet, IconColis as Package, IconPanier as ShoppingCart, IconVoir as Eye, IconMoins as Minus, IconPlus as Plus } from "@/components/icons/AmachiaIcons";
 import { supabase } from "@/integrations/supabase/client";
+import { PausedProducts } from "@/components/seller/dashboard/PausedProducts";
 import { MARKETPLACE_URL, dateTime, money, num, trend, useLiveVisitors, useSellerStats, type SellerStats } from "@/lib/sellerStats";
 import { TrafficSources } from "@/components/seller/dashboard/TrafficSources";
 import { ORDER_FIELDS, OrderDetailModal, type SellerOrderLine } from "@/components/seller/dashboard/OrderDetailModal";
@@ -85,6 +86,8 @@ function DashboardOverview() {
     <DashboardLayout title={`${greeting}, ${name}! 👋`} subtitle="Voici l'activité réelle de votre boutique">
       {/* téléphone : application Amachia Seller ; ordinateur : version PC — alertes de commandes avec son et vibration */}
       <InstallAppCard />
+      {/* produits retirés de la marketplace (rupture / 45 jours sans vente) : remise en ligne en un clic */}
+      <PausedProducts compact />
       {/* Bandeau : période, raccourcis */}
       <div className="ring-gradient relative mb-6 overflow-hidden rounded-[1.4rem] border border-border bg-card p-5 shadow-card sm:p-6">
         <div aria-hidden className="glow-orb pointer-events-none absolute -right-24 -top-28 h-72 w-72 opacity-70" />

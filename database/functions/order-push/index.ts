@@ -35,6 +35,10 @@ Deno.serve(async (req) => {
         { TTL: 600, urgency: "high" });
       return json({ sent: 1 });
     }
+    // SEC-012 : chemins déclenchés par la base (commande, signal perdu) — clé interne obligatoire.
+    const internalKey = req.headers.get("x-internal-key") ?? "";
+    const { data: keyOk } = await db.rpc("edge_internal_key_ok", { _k: internalKey });
+    if (keyOk !== true) return json({ error: "Accès refusé" }, 403);
     // Alerte « signal perdu » : un livreur a un colis en main et sa position ne parvient plus (créée par la base).
     if (typeof body?.signal_event_id === "string") {
       if (!/^[0-9a-f-]{36}$/.test(body.signal_event_id)) return json({ error: "identifiant invalide" }, 400);

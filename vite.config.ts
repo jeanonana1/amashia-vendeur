@@ -11,7 +11,7 @@ import { nitro } from "nitro/vite";
  */
 const nitroConfig = {
   // en-têtes de sécurité (audit S-08)
-  routeRules: { '/**': { headers: {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload", "Cross-Origin-Opener-Policy": "same-origin-allow-popups", "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'self'; object-src 'none'", "Permissions-Policy": "camera=(self), geolocation=(self), microphone=(self)"} } },
+  routeRules: { '/**': { headers: {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload", "Cross-Origin-Opener-Policy": "same-origin-allow-popups", "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; worker-src 'self' blob:", "Permissions-Policy": "camera=(self), geolocation=(self), microphone=(self)"} } },
   vercel: {
     // l'agent IA (recherche web + rédaction par Claude) peut prendre plus d'une minute
     functions: { maxDuration: 300 },

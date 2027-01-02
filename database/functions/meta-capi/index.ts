@@ -36,6 +36,23 @@ async function pixelOf(sellerId: string) {
   return v;
 }
 
+// Sécurité : n'accepter que les appels venant d'Amachia (site ou app), et limiter les envois par IP (anti-spam d'événements).
+const ORIGIN_OK = /(^https:\/\/(www\.)?amachia\.com$)|(\.vercel\.app$)|(^https?:\/\/localhost)|(^capacitor:\/\/)|(^ionic:\/\/)/i;
+function originAllowed(req: Request): boolean {
+  const o = req.headers.get("origin") ?? "";
+  const ref = req.headers.get("referer") ?? "";
+  if (!o && !ref) return true; // app native / webview : pas d'origine
+  if (o && ORIGIN_OK.test(o)) return true;
+  try { if (ref && ORIGIN_OK.test(new URL(ref).origin)) return true; } catch { /* referer invalide */ }
+  return false;
+}
+const hits = new Map<string, { n: number; at: number }>();
+function rateOk(ip: string): boolean {
+  const now = Date.now(); const h = hits.get(ip);
+  if (!h || now - h.at > 60_000) { hits.set(ip, { n: 1, at: now }); return true; }
+  h.n++; return h.n <= 120; // 120 événements par minute et par IP au plus
+}
+
 let testCode = "";
 async function send(sellerId: string, event: string, data: Record<string, unknown>, value: number | null) {
   const px = await pixelOf(sellerId);
@@ -58,6 +75,9 @@ Deno.serve(async (req) => {
     testCode = typeof b.test_event_code === "string" && /^TEST\w{1,20}$/.test(b.test_event_code) ? b.test_event_code : "";
     const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || undefined;
     const ua = req.headers.get("user-agent") ?? undefined;
+    // appelant hors Amachia, ou trop d'envois depuis la même adresse : on ignore en silence (aucune action, aucune donnée)
+    if (!originAllowed(req)) return json({ ok: false });
+    if (ip && !rateOk(ip)) return json({ ok: false, skipped: "rate" });
     const url = typeof b.url === "string" && /^https:\/\/(www\.)?amachia\.com\//.test(b.url) ? b.url : "https://amachia.com/";
     const base = {
       event_time: Math.floor(Date.now() / 1000), action_source: "website", event_source_url: url,
